@@ -192,8 +192,7 @@ fn perintah_jalankan(args: &[String]) -> i32 {
     };
 
     let mut compiler = Compiler::new();
-    if let Err(pesan) = compiler.compile(&program) {
-        let err = evernight_core::errors::EvernightError::bahaya("COMPILE", 1, 0, pesan);
+    if let Err(err) = compiler.compile_checked(&program) {
         eprint!("{}", format_error(&err, Some(&sumber), use_color));
         return 1;
     }

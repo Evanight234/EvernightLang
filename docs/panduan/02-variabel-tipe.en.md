@@ -28,10 +28,15 @@ skor = skor + 25          # boleh diubah
 tetap NAMA_BAHASA = "EvernightLanguage"
 ```
 
-- `tetap`: the value **must not change**.
+- `tetap`: the value **must not be reassigned** (*shallow immutability*).
 - The initial value is **required**: `tanpa nilai` →
   `BAHAYA [SYNTAX]: Konstanta 'tetap x' wajib memiliki nilai awal!`.
-- Changing a constant → `BAHAYA [VARIABLE]: Tidak dapat mengubah nilai konstanta ...`.
+- Reassigning (`=`, `+=`, `-=`, `*=`, `/=`) or redeclaring a `tetap` constant in
+  local, closure (*upvalue*), global, or cross-cell REPL/March scopes raises
+  `BAHAYA [VARIABLE]: Tidak dapat mengubah nilai konstanta 'tetap' ...`.
+- Mutable collection contents referenced by `tetap` may still be updated (e.g.
+  `tambah(d, x)` or `k.kunci = nilai`), and shadowing a `tetap` name in a nested
+  `{ ... }` block is allowed without altering the outer binding.
 
 ## The eight data types
 
@@ -55,6 +60,17 @@ Note: every number (integer or decimal) uses **a single `angka` type**.
 - Dict: property `.panjang` = number of keys.
 - List/text indices start at `0` and **support negative numbers**: `daftar[-1]`
   = the last element.
+- **Slicing `a[awal:akhir:langkah]`**: extracts a slice of a list, text
+  (UTF-8 character-safe), or `larik` (1D elements & 2D rows). `awal`/`akhir`
+  bounds are optional (`a[:3]`, `a[2:]`, `a[:]`), and `langkah` supports
+  negative steps (`a[::-1]`, `a[::2]`); step `0` raises `BAHAYA [INDEX]`.
+
+```eve
+variabel angka = [10, 20, 30, 40, 50]
+cetak(angka[1:4])     # [20, 30, 40]
+cetak(angka[::-1])    # [50, 40, 30, 20, 10]
+cetak("Evernight"[:4]) # Ever
+```
 
 ## List & text operators
 

@@ -5,8 +5,8 @@
 
 ## Status Saat Ini
 
-- Fase aktif: **Fase 6 — Tooling Lanjutan & Distribusi Sistem** — **6H ✅ + 6I ✅**. Berikutnya: **Fase 7 (Stabilisasi & Rilis 1.0)** — **DITUNDA** atas permintaan user.
-- Fase selesai: Fase 1 (Desain Bahasa), Fase 2 (Implementasi Inti), Fase 3 (Standard Library + Identitas Visual), Fase 4 (REPL & CLI + Highlighting Editor), Fase 5 (Testing & Kualitas Internal)
+- Fase aktif: **Rilis v0.3.0 — Paket A (Pelengkap Inti Bahasa `A1`–`A6` & Bytecode v2) ✅**. Berikutnya: publikasi/push ke GitHub atau fitur lanjutan sesuai arahan user.
+- Fase selesai: Fase 1 (Desain Bahasa), Fase 2 (Implementasi Inti), Fase 3 (Standard Library + Identitas Visual), Fase 4 (REPL & CLI + Highlighting Editor), Fase 5 (Testing & Kualitas Internal), Fase 9 (Matra & March), serta Rilis `v0.3.0` Paket A (`A1`–`A6`).
 
 ## Checklist Progres
 
@@ -148,6 +148,25 @@
 - **FASE 9 SELESAI SELURUHNYA (9A - 9H)**: Ekosistem Sains Data, Machine Learning & Web Notebook March Berhasil Dibangun dan Dirilis.
 
 ## Log Aktivitas
+
+- **2026-11-28 (Dokumentasi Web v0.3.0 Diperbarui & Siap Push)**:
+  - Memperbarui panduan inti bahasa ID/EN (`02-variabel-tipe`, `03-fungsi`, `04-percabangan`, `05-perulangan`, `07-impor`), `docs/instalasi.md`, `docs/quickstart.md`, `docs/cli.{md,en.md}`, `docs/contoh.{md,en.md}`, dan `README.md` mengikuti fitur Paket A & v0.3.0.
+  - Memperbarui `situs/src/pages/index.astro` (Slide 3 Bytecode v2 + Slide 7 baru), melengkapi `"unduh.notebook"` di `situs/src/i18n/id.json`, serta menambah stripping `dari ... impor ...` pada `situs/src/lib/eve-run.mjs`.
+  - Verifikasi paritas heading/blok kode 1:1 pada 7 pasangan `.md`/`.en.md`, eksekusi langsung contoh `03-fungsi.md` dan Slide 7 pada `evernight.exe` v0.3.0, serta build `situs/` (`38` halaman selesai dalam 8,85s).
+
+- **2026-11-23 (Rilis v0.3.0 — Setup GUI, Paket Rilis, & VSIX)**:
+  - Bump versi ke `0.3.0` pada 7 `Cargo.toml`, `editors/vscode/package.json`, `PANDUAN.txt`, `version/version`, serta membuat versi REPL (`repl.rs`) dan `evernight-lsp` (`main.rs`) dinamis memakai `CARGO_PKG_VERSION` dan memperbarui label lisensi di `paket/paket-rilis.ps1` menjadi GNU AGPL-3.0.
+  - Membuat `version/catatan-0.3.0.txt`, membangun `evernight-language-0.3.0.vsix` (1.274.952 B, manifest `0.3.0` + `LICENSE` AGPL-3.0), biner rilis `evernight.exe` (3.278.336 B, SHA256 `3a220371856a02c3fb93f9eb583ace6538f5feccc3661e8b5a1e76b585ed7aa6`), `EvernightLanguage-0.3.0-Setup.exe` (11.466.752 B / 10,94 MB, PE Subsystem 2, SHA256 `26baace599aaf9a7ca2e47d4f73739b6b524063159510b24229be47366b83a2b`), serta `paket/evernight-0.3.0-windows-x64.zip` (7.993.068 B, SHA256 `5fd79e77261b177503b9a1657db61d2e83bab6be11dc83e0ac97c3bd545936e4`) & `paket/SHA256SUMS.txt`.
+  - Memperbarui ukuran unduhan di `situs/src/pages/unduh.astro` serta memromosikan entri `0.3.0` di `CHANGELOG.md`.
+
+- **2026-11-23 (Paket A — Pelengkap Inti Bahasa `A1`–`A6` & Bytecode v2 Selesai)**:
+  - **A5 Short-Circuit Boolean Murni**: Mengimplementasikan evaluasi short-circuit pada `BinaryOp::Dan`/`BinaryOp::Atau` yang menghasilkan `Value::Bolean`, plus perbaikan `resolve_local` menggunakan `.rposition`.
+  - **A3 Immutability Dangkal `tetap`**: Menambahkan `OpCode::DeklarasiKonstantaGlobal` (`0x16`), pelacakan `scope_depth` dan pengecekan `is_const` di compiler & VM (`GlobalEnvRef`) agar assignment/compound-assign/redekarasi `tetap` gagal `BAHAYA [VARIABLE]` (termasuk lintas sel `run_incremental` dan di March Kernel), sementara mutasi koleksi & shadowing blok dalam tetap aman.
+  - **A1 Slicing**: Menambahkan `Expr::Slice` + parser `a[awal:akhir:langkah]`, `OpCode::AmbilIris` (`0x76`) untuk `Daftar`, `Teks` UTF-8, dan `Larik` 1D/2D, serta pembaruan `evernight_fmt` (tanpa spasi setelah `:` di dalam `[...]`) dan `evernight_lint`.
+  - **A4 Impor Selektif + Isolasi Modul**: Mendukung dua gaya (`dari "modul" impor ...` dan `impor ... dari "modul"`) dengan alias `sebagai` untuk berkas `.eve`, `matra`/`matra.*`, dan 7 modul stdlib; memperbarui aturan `WKIMPOR` di `evernight_lint`; mengisolasi namespace globals tiap modul via `GlobalEnvRef` di `CallFrame`/`ClosureObj`.
+  - **A2 Parameter Default**: Menambahkan `default_offsets` & `min_arity` pada `FunctionProto`, multi-entry prologue per pemanggilan, preservasi `kosong` eksplisit, dukungan HOF & `evernight-lsp`, serta validasi urutan & duplikat parameter di parser.
+  - **A6 Closure Leksikal Sejati**: Menambahkan `FuncState` stack di compiler dan opcode `AmbilUpvalue` (`0x17`), `SimpanUpvalue` (`0x18`), `TutupUpvalue` (`0x19`), `BuatClosure` (`0x62`), open/closed upvalue di VM, capture per-iterasi loop `untuk`, rekursi fungsi bersarang bernama, serta penutupan upvalue saat keluar blok, `kembali`, `tangkap`, dan `Henti`.
+  - **Bytecode v2, Disassembler, Contoh & Test Suite**: Menaikkan `BYTECODE_VERSION = 2` (59 opcode), memperbaiki operand size & menambahkan disassembly rekursif di `printer.rs`, menambahkan contoh `examples/paket_a_fitur_inti.eve`, suite uji `crates/evernight_vm/tests/test_paket_a_bahasa_inti.rs` (33 test), serta test tambahan di `error_codes_test.rs`, `evernight_lint`, `evernight_fmt`, dan `march/kernel.rs`.
 
 - **2026-11-09 (Migrasi Lisensi ke GNU Affero General Public License v3.0 (AGPL-3.0) dengan Evernight Runtime Library Exception)**:
   - Mengubah lisensi resmi proyek dari MIT ke GNU AGPL-3.0 (pemegang hak cipta: Satriyo) pada berkas `LICENSE` root.

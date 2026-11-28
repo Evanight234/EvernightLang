@@ -86,7 +86,7 @@ Isi:
   docs/PANDUAN.txt         Panduan penggunaan
   docs/catatan-$Versi.txt  Catatan rilis
   assets/                  Ikon & logo
-  LICENSE                  Lisensi MIT
+  LICENSE                  Lisensi GNU AGPL-3.0
 
 Mulai (pilih salah satu):
   [Cepat]  Jalankan install.cmd (atau install.ps1 di PowerShell)

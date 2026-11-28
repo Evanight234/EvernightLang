@@ -43,8 +43,8 @@ const slides = [
   {
     judul: 'Compiler Bytecode + VM',
     judulEn: 'Bytecode Compiler + VM',
-    teks: 'Kompilasi ke bytecode lalu dieksekusi di VM rakitan sendiri. Biner statis 1,74 MB, tanpa dependensi eksternal.',
-    teksEn: 'Compiles to bytecode, then runs on our own VM. One static binary of 1.74 MB, no external dependencies.',
+    teks: 'Kompilasi ke bytecode v2 (59 opcode) lalu dieksekusi di VM rakitan sendiri. Biner statis 3,13 MB, tanpa dependensi eksternal.',
+    teksEn: 'Compiles to bytecode v2 (59 opcodes), then runs on our own VM. One static 3.13 MB binary, no external dependencies.',
     kode: [
       '<span class="tok-c"># Kompilasi ke bytecode, eksekusi di VM</span>',
       '<span class="tok-k">fungsi</span> <span class="tok-f">kuadrat</span>(x) {',
@@ -116,6 +116,28 @@ const slides = [
       '<span class="tok-c"># Buka web notebook: evernight march</span>',
     ].join('\n'),
     keluaran: 'X . Y = Larik([[19, 22], [43, 50]])',
+  },
+  {
+    judul: 'Closure, Slicing & Impor Selektif',
+    judulEn: 'Closures, Slicing & Selective Imports',
+    teks: 'Penutupan leksikal sejati, parameter default per panggilan, irisan teks & daftar [awal:akhir:langkah], konstanta tetap, serta impor selektif dalam satu bahasa.',
+    teksEn: 'True lexical closures, per-call default parameters, [start:end:step] text & list slicing, tetap constants, and selective imports built right in.',
+    kode: [
+      '<span class="tok-c"># Closure, slicing, &amp; impor selektif (v0.3.0)</span>',
+      '<span class="tok-k">dari</span> <span class="tok-s">"matematika"</span> <span class="tok-k">impor</span> <span class="tok-f">akar</span>',
+      '<span class="tok-k">tetap</span> kata = <span class="tok-s">"Evernight"</span>',
+      '',
+      '<span class="tok-k">fungsi</span> <span class="tok-f">penghitung</span>(awal = <span class="tok-n">0</span>) {',
+      '    <span class="tok-k">variabel</span> n = awal',
+      '    <span class="tok-k">kembali</span> <span class="tok-k">fungsi</span>() {',
+      '        n += <span class="tok-n">1</span>',
+      '        <span class="tok-k">kembali</span> n',
+      '    }',
+      '}',
+      '<span class="tok-k">variabel</span> hit = <span class="tok-f">penghitung</span>()',
+      '<span class="tok-f">cetak</span>(<span class="tok-f">hit</span>(), <span class="tok-s">" "</span>, <span class="tok-f">hit</span>(), <span class="tok-s">" "</span>, kata[:<span class="tok-n">4</span>], <span class="tok-s">" "</span>, <span class="tok-f">akar</span>(<span class="tok-n">16</span>))',
+    ].join('\n'),
+    keluaran: '1 2 Ever 4',
   },
 ];
 ---

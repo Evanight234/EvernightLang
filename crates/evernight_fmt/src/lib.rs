@@ -167,11 +167,21 @@ fn pisah_komentar(baris: &str) -> (String, Option<String>) {
 /// Gabungkan token satu baris memakai aturan spasi.
 fn susun_baris(token: &[T]) -> String {
     let mut keluar = String::new();
+    let mut stack_kurung: Vec<bool> = Vec::new();
     for (i, t) in token.iter().enumerate() {
+        match t.tipe {
+            TokenType::SikuBuka => stack_kurung.push(true),
+            TokenType::KurawalBuka => stack_kurung.push(false),
+            TokenType::SikuTutup | TokenType::KurawalTutup => {
+                stack_kurung.pop();
+            }
+            _ => {}
+        }
+        let di_dalam_siku = stack_kurung.last().copied().unwrap_or(false);
         if i > 0 {
             let sebelum = &token[i - 1];
             let sebelum2 = if i >= 2 { Some(&token[i - 2]) } else { None };
-            if perlu_spasi(sebelum, t, sebelum2) {
+            if perlu_spasi(sebelum, t, sebelum2, di_dalam_siku) {
                 keluar.push(' ');
             }
         }
@@ -180,7 +190,7 @@ fn susun_baris(token: &[T]) -> String {
     keluar
 }
 
-fn perlu_spasi(a: &T, b: &T, sebelum_a: Option<&T>) -> bool {
+fn perlu_spasi(a: &T, b: &T, sebelum_a: Option<&T>, di_dalam_siku: bool) -> bool {
     use TokenType::*;
 
     // Tanpa spasi setelah pembuka.
@@ -196,6 +206,10 @@ fn perlu_spasi(a: &T, b: &T, sebelum_a: Option<&T>) -> bool {
     }
     // Tanpa spasi setelah titik (akses properti / metode).
     if matches!(a.tipe, Titik) {
+        return false;
+    }
+    // Tanpa spasi setelah ':' di dalam operator slicing `[awal:akhir:langkah]`.
+    if di_dalam_siku && matches!(a.tipe, TitikDua) {
         return false;
     }
     // Setelah koma selalu spasi.
@@ -377,5 +391,13 @@ mod tests {
         assert!(h.starts_with('\u{FEFF}'), "BOM hilang: {:?}", h);
         assert!(h.contains("variabel x = 1"), "isi: {:?}", h);
         assert_eq!(h, format(&h).unwrap(), "harus idempoten dengan BOM");
+    }
+
+    #[test]
+    fn slicing_tanpa_spasi_setelah_titik_dua() {
+        assert_eq!(f("cetak(a[1:4])\n"), "cetak(a[1:4])\n");
+        assert_eq!(f("cetak(a[::-1])\n"), "cetak(a[::-1])\n");
+        assert_eq!(f("cetak(a[-3:-1])\n"), "cetak(a[-3:-1])\n");
+        assert_eq!(f("variabel k={\"a\":1}\n"), "variabel k = { \"a\": 1 }\n");
     }
 }

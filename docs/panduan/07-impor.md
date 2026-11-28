@@ -8,25 +8,33 @@ urutan: 7
 
 Halaman ini menjelaskan bagaimana program `.eve` Anda memecah diri menjadi beberapa berkas, dan bagaimana mengimpor modul pustaka standar (`matematika`, `string`, `konsol`, dll.).
 
-## Dua bentuk `impor`
+## Bentuk `impor` (penuh & selektif)
 
 ```eve
 # 1. Berkas .eve sendiri, dengan alias -> akses lewat alias
 impor "helper" sebagai h
 cetak(h.jumlah_dua(2, 3))
 
-# 2. Modul pustaka standar, tanpa tanda petik -> fungsinya sudah global
+# 2. Impor selektif (dua gaya yang setara + alias opsional)
+dari "helper" impor jumlah_dua, sapa sebagai sp
+impor jumlah_dua sebagai j2 dari "helper"
+
+# 3. Modul pustaka standar / Matra (penuh maupun selektif)
 impor matematika
-cetak(akar(144))
+dari "matematika" impor akar sebagai ak
+dari "matra.larik" impor larik
+cetak(ak(144))
 ```
 
 | Bentuk | Ditulis dengan | Cara memakai |
 |--------|----------------|--------------|
 | Berkas Anda sendiri | `impor "berkas" sebagai h` | `h.nama_fungsi(...)` |
 | Berkas Anda sendiri (tanpa alias) | `impor "berkas"` | `berkas.nama_fungsi(...)` — nama berkas jadi variabel kamus |
-| Pustaka standar | `impor matematika` | langsung: `akar(144)`, `besar(...)` |
+| Impor selektif (gaya `dari`) | `dari "modul" impor a, b sebagai c` | langsung: `a(...)`, `c(...)` |
+| Impor selektif (gaya `impor`) | `impor a, b sebagai c dari "modul"` | langsung: `a(...)`, `c(...)` |
+| Pustaka standar / Matra | `impor matematika` / `dari "matra.larik" impor larik` | langsung sesuai simbol yang diimpor |
 
-`sebagai` adalah kata kunci (padanan `as` di bahasa lain) dan didukung juga oleh Go (`var x T = impor "..."`).
+`sebagai` adalah kata kunci alias (padanan `as` di bahasa lain).
 
 ## Aturan jalur berkas
 
@@ -56,16 +64,17 @@ cetak(helper.jumlah_dua(10, 20))   # 30
 ```
 
 - Modul bersifat **lazy-load + cache**: diimpor sekali saja, nilai ekspornya disimpan.
+- **Isolasi namespace modul**: setiap berkas modul `.eve` dieksekusi dengan tabel global terisolasi (`GlobalEnv`), sehingga simbol internal modul yang tidak dipilih saat impor selektif tidak mencemari ruang lingkup pemanggil, sementara fungsi di dalam modul tersebut tetap bisa saling memanggil.
 - **Impor sirkular** (A → B → A) → `BAHAYA [FILE]: Siklus impor terdeteksi saat memuat '...'`.
+- Simbol impor selektif tidak ditemukan → `BAHAYA [KEY]: Simbol '...' tidak ditemukan dalam modul '...'`.
 - Impor berkas yang tidak ada → `BAHAYA [FILE]: Berkas '...' tidak ditemukan atau tidak dapat dibaca`.
 
 ## Modul pustaka standar
 
-Tujuh modul bawaan: `konsol`, `string`, `matematika`, `daftar`, `kamus`, `sistem`, `utilitas`.
+Tujuh modul bawaan: `konsol`, `string`, `matematika`, `daftar`, `kamus`, `sistem`, `utilitas` — selain modul penuh `matra` dan submodul `matra.*` (`matra.larik`, `matra.tabel`, `matra.grafik`, dll.).
 
-- Seluruh fungsinya **sudah global tanpa perlu diimpor** — baris `impor string` hanya penanda/keterbacaan.
-- Karena semuanya global, **jangan menamai fungsi Anda seperti fungsi bawaan** (mis. `tambah`, `daftar`, `format`, `teks`) — nama bawaan menang saat kompilasi.
-- Contoh nama yang aman untuk fungsi Anda: `jumlah_dua`, `sapa`, `proses_harga`.
+- Seluruh fungsinya **sudah global tanpa perlu diimpor** — baris `impor string` hanya penanda/keterbacaan, sementara **impor selektif** (`dari "matematika" impor akar sebagai ak`, `dari "matra.larik" impor larik`) berguna untuk memberi alias singkat maupun mengambil submodul tertentu.
+- Jika Anda melakukan **impor selektif** simbol modul `.eve` bernama sama dengan fungsi bawaan (mis. `dari "helper" impor tambah`), simbol dari modul tersebut akan menang (*shadow*) di lingkup tempat Anda mengimpornya; untuk nama bebas tanpa konflik, contoh yang aman misalnya `jumlah_dua`, `sapa`, `proses_harga`.
 
 ## Contoh program lengkap
 
@@ -123,6 +132,7 @@ besar = NUSANTARA
 - **`import` / `use` / `require`** — bahasa ini memakai `impor`.
 - **`impor "matematika"` dengan tanda petik** — tetap bekerja, tetapi gaya baku modul bawaan adalah tanpa petik: `impor matematika`.
 - **`impor modul` sebagai identifier** (mis. `impor helper` tanpa petik) juga valid — hasilnya sama dengan `impor "helper"`.
-- **Memanggil isi modul tanpa namespace** (`jumlah_dua(2,3)` tanpa `u.`/`utils.`) → `BAHAYA [VARIABLE]` — isi impor adalah satu kamus, bukan nama global terpisah.
+- **Memanggil isi modul tanpa namespace** (`jumlah_dua(2,3)` tanpa `u.`/`utils.` atau impor selektif) → `BAHAYA [VARIABLE]` — gunakan namespace kamus atau `dari "utils" impor jumlah_dua`.
+- **Simbol tidak ada saat impor selektif** → `BAHAYA [KEY]`.
 - **Mengimpor dari folder luar program** → `BAHAYA [FILE] Akses ditolak`.
 - **File impor di folder lain saat program utama ada di folder lain** → jalur dihitung dari folder program utama, bukan dari file pemanggil.

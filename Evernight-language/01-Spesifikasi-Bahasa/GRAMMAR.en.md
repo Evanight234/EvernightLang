@@ -130,16 +130,15 @@ AssertStatement   ::= "pastikan" "(" Expression ("," Expression)? ")"
 
 ### 2.12 Module System
 ```
-ImportStatement ::= "impor" Identifier ("sebagai" Identifier)?
-                 | "impor" ImportList "dari" (String | Identifier)
+ImportStatement ::= "impor" ModuleSpec ("sebagai" Identifier)?
+                  | "impor" ImportItemList "dari" ModuleSpec
+                  | "dari" ModuleSpec "impor" ImportItemList
 
-ImportList      ::= Identifier ("," Identifier)*
+ImportItemList  ::= ImportItem ("," ImportItem)*
+ImportItem      ::= Identifier ("sebagai" Identifier)?
+ModuleSpec      ::= String | Identifier (("." | "/") Identifier)*
 ```
-> **v1 Implementation (2026-09-10):** only the `impor "path/modul" [sebagai alias]`
-> form is supported for cross-file `.eve` imports (module names may be
-> identifiers or strings). The `impor ImportList dari ...` form is **not yet
-> implemented** (deferred). Standard modules (`impor matematika`, etc.) remain
-> no-op.
+> **v2 Implementation (2026-11-23, Paket A4):** both full module imports `impor "path/modul" [sebagai alias]` and two-style selective imports (`dari "modul" impor a [sebagai x], b` and `impor a [sebagai x], b dari "modul"`) are now fully supported for cross-file `.eve` modules (with per-module global namespace isolation), `matra` / `matra.*` submodules, and all 7 stdlib modules.
 
 ### 2.13 Expression Statement
 ```
@@ -191,7 +190,8 @@ Unary            ::= ("-" | "bukan" | "!") Unary
                    | Postfix
 
 Postfix          ::= Primary ( "(" ArgumentList? ")"
-                             | "[" Expression (":" Expression? (":" Expression?)?)? "]"
+                             | "[" Expression? ":" Expression? (":" Expression?)? "]"
+                             | "[" Expression "]"
                              | "." Identifier )*
 
 Primary          ::= Number

@@ -25,9 +25,10 @@ skor = skor + 25          # boleh diubah
 tetap NAMA_BAHASA = "EvernightLanguage"
 ```
 
-- `tetap` — nilai **tidak boleh diubah**.
+- `tetap` — nilai **tidak boleh diubah** (*shallow immutability*).
 - Nilai awal **wajib**: `tanpa nilai` → `BAHAYA [SYNTAX]: Konstanta 'tetap x' wajib memiliki nilai awal!`.
-- Mengubah nilai konstanta → `BAHAYA [VARIABLE]: Tidak dapat mengubah nilai konstanta ...`.
+- Mengubah nilai (`=`, `+=`, `-=`, `*=`, `/=`) atau mendeklarasikan ulang konstanta di lingkup lokal, closure (*upvalue*), global, maupun antar-sel REPL/March → `BAHAYA [VARIABLE]: Tidak dapat mengubah nilai konstanta 'tetap' ...`.
+- Isi koleksi yang ditunjuk oleh `tetap` tetap bisa dimutasi (misal `tambah(d, x)` atau `k.kunci = nilai`), dan *shadowing* nama `tetap` di blok `{ ... }` yang lebih dalam diperbolehkan tanpa memengaruhi nilai luar.
 
 ## Delapan tipe data
 
@@ -50,6 +51,14 @@ Catatan: seluruh bilangan (bulat maupun desimal) memakai **satu tipe `angka`**.
 - Daftar: properti `.panjang` → `[1,2,3].panjang` = `3`.
 - Kamus: properti `.panjang` = jumlah kunci.
 - Indeks daftar/teks dimulai dari `0` dan **mendukung angka negatif**: `daftar[-1]` = elemen terakhir.
+- **Slicing `a[awal:akhir:langkah]`**: mengambil irisan daftar, teks (aman UTF-8 per karakter), maupun `larik` (1D elemen & 2D baris). Batas `awal`/`akhir` boleh dikosongkan (`a[:3]`, `a[2:]`, `a[:]`), dan `langkah` mendukung angka negatif (`a[::-1]`, `a[::2]`); langkah `0` → `BAHAYA [INDEX]`.
+
+```eve
+variabel angka = [10, 20, 30, 40, 50]
+cetak(angka[1:4])     # [20, 30, 40]
+cetak(angka[::-1])    # [50, 40, 30, 20, 10]
+cetak("Evernight"[:4]) # Ever
+```
 
 ## Operator daftar & teks
 

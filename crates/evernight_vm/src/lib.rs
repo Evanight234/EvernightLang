@@ -12,5 +12,7 @@ pub use matra::{
     KLipat, MatraArray, MatraCallback, MatraJaringan, MatraLapisan, MatraLoss, MatraModel,
     MatraOptimizer, MatraPelatih, MatraPlot, MatraTabel, MatraTransformer, PipaKerja, Smote,
 };
-pub use value::Value;
+pub use value::{
+    ClosureObj, FunctionProto, GlobalEnv, GlobalEnvRef, UpvalueDesc, UpvalueObj, UpvalueRef, Value,
+};
 pub use vm::Vm;

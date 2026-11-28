@@ -34,6 +34,7 @@ folder), because program-relative paths are resolved from the program's folder.
 | `examples/konsol.eve` | `konsol` module: `baca`, `baca_angka`, `bersihkan_layar` | `Halo Budi, tahun depan umurmu 18` |
 | `examples/sistem.eve` | `sistem` module: `waktu_sekarang`, `tanggal_sekarang`, `atur_env`, `ada_env`, `baca_file`, `tulis_file`, `jeda` | `Waktu sekarang (ms): ...` |
 | `examples/utilitas.eve` | `utilitas` module: `adalah_angka/teks/daftar/kamus`, `ke_boolean`, `ke_larik`, type conversion, `salin` | `adalah_angka(42): benar` |
+| `examples/paket_a_fitur_inti.eve` | Paket A (v0.3.0): slicing `a[awal:akhir:langkah]`, default parameters, `tetap` shallow immutability, selective imports, short-circuit, & lexical closures | `Counter: 1, 3, 4` |
 
 ## Cross-file example
 
@@ -53,8 +54,8 @@ Kuadrat: 9
 ```
 
 Takeaway: a module's exports form **one dict**, so they are called through a
-namespace (`mtk.tambah`), not as global names: see the
-[Import Guide](panduan/07-impor.md).
+namespace (`mtk.tambah`), or selectively bound via `dari "helper" impor tambah`:
+see the [Import Guide](panduan/07-impor.md).
 
 ## Two supported writing styles
 

@@ -32,6 +32,7 @@ Catatan: jalankan dari **root proyek** (folder tempat folder `examples/` berada)
 | `examples/konsol.eve` | Modul `konsol`: `baca`, `baca_angka`, `bersihkan_layar` | `Halo Budi, tahun depan umurmu 18` |
 | `examples/sistem.eve` | Modul `sistem`: `waktu_sekarang`, `tanggal_sekarang`, `atur_env`, `ada_env`, `baca_file`, `tulis_file`, `jeda` | `Waktu sekarang (ms): ...` |
 | `examples/utilitas.eve` | Modul `utilitas`: `adalah_angka/teks/daftar/kamus`, `ke_boolean`, `ke_larik`, konversi tipe, `salin` | `adalah_angka(42): benar` |
+| `examples/paket_a_fitur_inti.eve` | Paket A (v0.3.0): slicing `a[awal:akhir:langkah]`, parameter default, `tetap` *shallow immutability*, impor selektif, *short-circuit*, & closure leksikal | `Counter: 1, 3, 4` |
 
 ## Contoh lintas berkas
 
@@ -50,7 +51,7 @@ Kali: 20
 Kuadrat: 9
 ```
 
-Pelajaran: ekspor sebuah modul berupa **satu kamus**, jadi dipanggil lewat namespace (`mtk.tambah`), bukan nama global — lihat [Panduan Impor](panduan/07-impor.md).
+Pelajaran: ekspor sebuah modul berupa **satu kamus**, jadi dipanggil lewat namespace (`mtk.tambah`), atau gunakan impor selektif (`dari "helper" impor tambah`) — lihat [Panduan Impor](panduan/07-impor.md).
 
 ## Dua gaya penulisan yang didukung
 

@@ -93,6 +93,11 @@ pub enum Expr {
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
+        line: usize,
+    },
+    Slice {
+        target: Box<Expr>,
+        start: Option<Box<Expr>>,
         end: Option<Box<Expr>>,
         step: Option<Box<Expr>>,
         line: usize,
@@ -115,6 +120,12 @@ pub enum Expr {
         body: Block,
         line: usize,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportItem {
+    pub name: String,
+    pub alias: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -189,7 +200,7 @@ pub enum Statement {
     ImportStatement {
         module: String,
         alias: Option<String>,
-        items: Option<Vec<String>>,
+        items: Option<Vec<ImportItem>>,
         line: usize,
     },
     ExprStatement {

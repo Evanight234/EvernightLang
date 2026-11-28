@@ -42,6 +42,14 @@ jika bukan aktif {
 }
 ```
 
+Operator logika `dan` serta `atau` dievaluasi secara **short-circuit boolean murni**: sisi kanan tidak dijalankan bila hasil sudah pasti dari sisi kiri, dan hasilnya selalu bertipe `bolean` (`benar` atau `salah`).
+
+```eve
+variabel penyebut = 0
+cetak(salah dan (1 / penyebut == 1))   # salah (sisi kanan tidak dievaluasi)
+cetak(benar atau (1 / penyebut == 1))  # benar
+```
+
 Operator perbandingan: `==`, `!=`, `<`, `<=`, `>`, `>=`, serta kata `sama_dengan`, `lebih_dari`, `kurang_dari`.
 
 ### Kebenaran nilai (*truthiness*)

@@ -10,26 +10,33 @@ This page explains how your `.eve` program splits itself across multiple files,
 and how to import standard library modules (`matematika`, `string`, `konsol`,
 etc.).
 
-## Two forms of `impor`
+## Forms of `impor` (full & selective)
 
 ```eve
 # 1. Berkas .eve sendiri, dengan alias -> akses lewat alias
 impor "helper" sebagai h
 cetak(h.jumlah_dua(2, 3))
 
-# 2. Modul pustaka standar, tanpa tanda petik -> fungsinya sudah global
+# 2. Impor selektif (dua gaya yang setara + alias opsional)
+dari "helper" impor jumlah_dua, sapa sebagai sp
+impor jumlah_dua sebagai j2 dari "helper"
+
+# 3. Modul pustaka standar / Matra (penuh maupun selektif)
 impor matematika
-cetak(akar(144))
+dari "matematika" impor akar sebagai ak
+dari "matra.larik" impor larik
+cetak(ak(144))
 ```
 
 | Form | Written as | How to use |
 |------|------------|------------|
 | Your own file | `impor "berkas" sebagai h` | `h.nama_fungsi(...)` |
 | Your own file (no alias) | `impor "berkas"` | `berkas.nama_fungsi(...)` : the file name becomes a dict variable |
-| Standard library | `impor matematika` | direct: `akar(144)`, `besar(...)` |
+| Selective import (`dari` style) | `dari "modul" impor a, b sebagai c` | direct: `a(...)`, `c(...)` |
+| Selective import (`impor` style) | `impor a, b sebagai c dari "modul"` | direct: `a(...)`, `c(...)` |
+| Standard library / Matra | `impor matematika` / `dari "matra.larik" impor larik` | directly via the imported symbol name |
 
-`sebagai` is a keyword (the `as` equivalent in other languages) and is also
-supported by Go (`var x T = impor "..."`).
+`sebagai` is the aliasing keyword (the `as` equivalent in other languages).
 
 ## File path rules
 
@@ -64,22 +71,32 @@ cetak(helper.jumlah_dua(10, 20))   # 30
 
 - Modules are **lazy-loaded + cached**: imported only once, their exported
   values are stored.
+- **Per-module namespace isolation**: every `.eve` module runs with its own
+  isolated global namespace (`GlobalEnv`), so unpicked module symbols do not
+  leak into the caller's scope during selective imports, while functions inside
+  the module can still call each other.
 - **Circular imports** (A → B → A) →
   `BAHAYA [FILE]: Siklus impor terdeteksi saat memuat '...'`.
+- Missing symbol on selective import →
+  `BAHAYA [KEY]: Simbol '...' tidak ditemukan dalam modul '...'`.
 - Importing a file that does not exist →
   `BAHAYA [FILE]: Berkas '...' tidak ditemukan atau tidak dapat dibaca`.
 
 ## Standard library modules
 
 Seven built-in modules: `konsol`, `string`, `matematika`, `daftar`, `kamus`,
-`sistem`, `utilitas`.
+`sistem`, `utilitas` — plus `matra` and its submodules (`matra.larik`,
+`matra.tabel`, `matra.grafik`, etc.).
 
-- All of their functions are **already global with no import needed**: an
-  `impor string` line is only a marker/readability aid.
-- Because everything is global, **do not name your functions like built-in
-  functions** (e.g. `tambah`, `daftar`, `format`, `teks`): the built-in name
-  wins at compile time.
-- Safe names for your functions: `jumlah_dua`, `sapa`, `proses_harga`.
+- All standard library functions are **already global with no import needed**:
+  an `impor string` line is only a marker/readability aid, while **selective
+  imports** (`dari "matematika" impor akar sebagai ak`,
+  `dari "matra.larik" impor larik`) let you pick specific items or define short
+  aliases.
+- When you **selectively import** a symbol from a `.eve` module that shares a
+  name with a built-in (e.g. `dari "helper" impor tambah`), the selectively
+  imported binding shadows the built-in in that scope; for conflict-free user
+  names, clear options include `jumlah_dua`, `sapa`, and `proses_harga`.
 
 ## Full program example
 
@@ -141,8 +158,9 @@ besar = NUSANTARA
 - **`impor modul` as an identifier** (e.g. `impor helper` without quotes) is
   also valid: the result matches `impor "helper"`.
 - **Calling module contents without a namespace** (`jumlah_dua(2,3)` without
-  `u.`/`utils.`) → `BAHAYA [VARIABLE]`: an import's contents are one dict, not
-  separate global names.
+  `u.`/`utils.` or selective import) → `BAHAYA [VARIABLE]`: use the module
+  dict namespace or `dari "utils" impor jumlah_dua`.
+- **Missing symbol on selective import** → `BAHAYA [KEY]`.
 - **Importing from outside the program folder** → `BAHAYA [FILE] Akses ditolak`.
 - **An imported file lives in another folder while the main program is
   elsewhere**: the path is resolved from the main program's folder, not the

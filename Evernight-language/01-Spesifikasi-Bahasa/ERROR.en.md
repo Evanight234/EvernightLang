@@ -91,7 +91,9 @@ Invalid mathematical conversion operations immediately produce a fatal error
 | Code | Error Case | Example Trigger | Example Message |
 |------|------------|-----------------|-----------------|
 | `INDEX` | Index out of range | `[1, 2][5]` | `BAHAYA [INDEX]: Baris 6 - Indeks 5 di luar jangkauan daftar (panjang: 2)!` |
+| `INDEX` | Zero slice step | `[1, 2, 3][::0]` | `BAHAYA [INDEX]: Baris 1 - Langkah slicing tidak boleh 0` |
 | `KEY` | Key missing from dict | `kamus["kunci_asing"]` | `BAHAYA [KEY]: Baris 8 - Kunci 'kunci_asing' tidak ditemukan dalam kamus!` |
+| `KEY` | Missing symbol in selective import | `dari "matematika" impor x` | `BAHAYA [KEY]: Baris 1 - Simbol 'x' tidak ditemukan dalam modul 'matematika'` |
 
 ### F. Variable Scope Errors (`VARIABLE`)
 | Code | Error Case | Example Trigger | Example Message |

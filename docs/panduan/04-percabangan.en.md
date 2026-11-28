@@ -44,6 +44,17 @@ jika bukan aktif {
 }
 ```
 
+The `dan` and `atau` logical operators perform **pure boolean short-circuit**
+evaluation: the right-hand side is skipped as soon as the left-hand side
+determines the outcome, and the result is always a pure `bolean` (`benar` or
+`salah`).
+
+```eve
+variabel penyebut = 0
+cetak(salah dan (1 / penyebut == 1))   # salah (sisi kanan tidak dievaluasi)
+cetak(benar atau (1 / penyebut == 1))  # benar
+```
+
 Comparison operators: `==`, `!=`, `<`, `<=`, `>`, `>=`, plus the words
 `sama_dengan`, `lebih_dari`, `kurang_dari`.
 

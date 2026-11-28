@@ -85,7 +85,9 @@ Operasi konversi matematika yang tidak sah menghasilkan error fatal langsung (st
 | Kode | Kasus Kesalahan | Contoh Pemicu | Contoh Pesan |
 |------|-----------------|---------------|--------------|
 | `INDEX` | Indeks di luar jangkauan | `[1, 2][5]` | `BAHAYA [INDEX]: Baris 6 - Indeks 5 di luar jangkauan daftar (panjang: 2)!` |
+| `INDEX` | Langkah slicing nol | `[1, 2, 3][::0]` | `BAHAYA [INDEX]: Baris 1 - Langkah slicing tidak boleh 0` |
 | `KEY` | Kunci tidak ada di kamus | `kamus["kunci_asing"]` | `BAHAYA [KEY]: Baris 8 - Kunci 'kunci_asing' tidak ditemukan dalam kamus!` |
+| `KEY` | Simbol impor selektif hilang | `dari "matematika" impor x` | `BAHAYA [KEY]: Baris 1 - Simbol 'x' tidak ditemukan dalam modul 'matematika'` |
 
 ### F. Kesalahan Lingkup Variabel (`VARIABLE`)
 | Kode | Kasus Kesalahan | Contoh Pemicu | Contoh Pesan |

@@ -1,0 +1,26 @@
+EvernightLanguage 0.3.0 - Rilis Paket A (Pelengkap Inti Bahasa) & Bytecode v2
+=============================================================================
+- Slicing Koleksi & Teks (A1):
+  * Sintaksis a[awal:akhir:langkah] dengan batas opsional dan langkah negatif
+  * Mendukung Daftar, Teks (aman UTF-8 per karakter), dan Larik 1D/2D
+  * Formatter evernight_fmt merapikan ':' slicing tanpa spasi berlebih
+- Parameter Default Fungsi (A2):
+  * Nilai bawaan parameter fungsi f(a, b = ekspresi) dievaluasi ulang per pemanggilan
+  * Mempertahankan argumen kosong eksplisit, terhubung dengan HOF & evernight-lsp
+- Immutability Dangkal Konstanta 'tetap' (A3):
+  * Melarang penugasan ulang (=, +=, -=, *=, /=) dan re-deklarasi 'tetap' di scope lokal,
+    upvalue, global, dan lintas sel Vm::run_incremental (REPL & March Notebook)
+  * Tetap mengizinkan mutasi isi koleksi & shadowing di blok dalam
+- Impor Selektif Dua Gaya & Isolasi Modul (A4):
+  * Mendukung 'dari "modul" impor a, b sebagai c' dan 'impor a, b sebagai c dari "modul"'
+  * Bekerja untuk berkas .eve, submodul matra/matra.*, dan 7 modul stdlib
+  * Setiap modul .eve berjalan di GlobalEnv terisolasi sehingga tidak mencemari pemanggil
+- Short-Circuit Logika Boolean Murni (A5):
+  * Operator 'dan'/'atau' melakukan evaluasi malas (lazy) dan mengembalikan bolean murni
+  * Memperbaiki resolusi variabel lokal terdalam saat shadowing
+- Closure Leksikal Sejati (A6):
+  * Mendukung upvalue terbuka & tertutup, shared mutable state, nested recursion bernama,
+    capture per-iterasi pada loop 'untuk', dan penutupan upvalue pada blok/kembali/tangkap
+- Bytecode v2 (59 opcode) & Disassembler:
+  * BYTECODE_VERSION = 2 (tetap kompatibel dengan 53 opcode v1 + 6 opcode Paket A)
+  * Perbaikan ukuran operand dan disassembly rekursif fungsi/prototipe pada '--bytecode'

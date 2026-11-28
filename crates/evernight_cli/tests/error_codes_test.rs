@@ -15,8 +15,8 @@ fn jalankan_cek_error(sumber: &str) -> String {
     };
 
     let mut compiler = Compiler::new();
-    if let Err(e) = compiler.compile(&ast) {
-        return format!("BAHAYA [COMPILE]: {}", e);
+    if let Err(e) = compiler.compile_checked(&ast) {
+        return e.to_string();
     }
 
     let mut vm = Vm::new();
@@ -122,4 +122,22 @@ fn test_warning_kompilasi_wkvar_dan_wkreach() {
     let all_w = warnings.join("\n");
     assert!(all_w.contains("PERINGATAN [WKVAR]"), "Actual: {}", all_w);
     assert!(all_w.contains("PERINGATAN [WKREACH]"), "Actual: {}", all_w);
+}
+
+#[test]
+fn test_error_tetap_immutability() {
+    let err = jalankan_cek_error("tetap pi_kustom = 3\npi_kustom = 4");
+    assert!(err.contains("BAHAYA [VARIABLE]"), "Actual: {}", err);
+}
+
+#[test]
+fn test_error_slice_langkah_nol() {
+    let err = jalankan_cek_error("kembali [1, 2, 3][::0]");
+    assert!(err.contains("BAHAYA [INDEX]"), "Actual: {}", err);
+}
+
+#[test]
+fn test_error_selective_import_simbol_hilang() {
+    let err = jalankan_cek_error("dari \"matematika\" impor fungsi_ghaib");
+    assert!(err.contains("BAHAYA [KEY]"), "Actual: {}", err);
 }

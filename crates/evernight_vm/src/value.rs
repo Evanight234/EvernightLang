@@ -4,9 +4,65 @@ use crate::matra::{
     MatraPelatih, MatraPlot, MatraTabel, MatraTransformer, PipaKerja,
 };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+
+#[derive(Default)]
+pub struct GlobalEnv {
+    pub values: HashMap<String, Value>,
+    pub consts: HashSet<String>,
+}
+
+impl fmt::Debug for GlobalEnv {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GlobalEnv")
+            .field("values_len", &self.values.len())
+            .field("consts_len", &self.consts.len())
+            .finish()
+    }
+}
+
+pub type GlobalEnvRef = Rc<RefCell<GlobalEnv>>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpvalueDesc {
+    pub is_local: bool,
+    pub index: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct FunctionProto {
+    pub name: String,
+    pub arity: usize,
+    pub min_arity: usize,
+    /// `default_offsets[arg_count - min_arity]` = IP awal di `chunk`
+    pub default_offsets: Vec<usize>,
+    pub chunk: Rc<Chunk>,
+    pub upvalue_descs: Vec<UpvalueDesc>,
+}
+
+impl FunctionProto {
+    pub fn entry_ip(&self, arg_count: usize) -> usize {
+        let idx = arg_count.saturating_sub(self.min_arity);
+        self.default_offsets.get(idx).copied().unwrap_or(0)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum UpvalueObj {
+    Terbuka(usize),
+    Tertutup(Value),
+}
+
+pub type UpvalueRef = Rc<RefCell<UpvalueObj>>;
+
+#[derive(Debug, Clone)]
+pub struct ClosureObj {
+    pub proto: Rc<FunctionProto>,
+    pub upvalues: Vec<UpvalueRef>,
+    pub globals: Option<GlobalEnvRef>,
+}
 
 #[derive(Debug, Clone)]
 pub enum Value {
@@ -16,11 +72,8 @@ pub enum Value {
     Kosong,
     Daftar(Rc<RefCell<Vec<Value>>>),
     Kamus(Rc<RefCell<HashMap<String, Value>>>),
-    Fungsi {
-        name: String,
-        arity: usize,
-        chunk: Rc<Chunk>,
-    },
+    Fungsi(Rc<ClosureObj>),
+    Proto(Rc<FunctionProto>),
     Larik(Rc<RefCell<MatraArray>>),
     Tabel(Rc<RefCell<MatraTabel>>),
     Grafik(Rc<RefCell<MatraPlot>>),
@@ -53,7 +106,7 @@ impl Value {
             Value::Teks(s) => !s.is_empty(),
             Value::Daftar(d) => !d.borrow().is_empty(),
             Value::Kamus(k) => !k.borrow().is_empty(),
-            Value::Fungsi { .. } => true,
+            Value::Fungsi(_) | Value::Proto(_) => true,
             Value::Larik(l) => !l.borrow().data.is_empty(),
             Value::Tabel(t) => t.borrow().jumlah_baris() > 0,
             Value::Grafik(_) => true,
@@ -120,7 +173,8 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
-            Value::Fungsi { name, .. } => write!(f, "<fungsi {}>", name),
+            Value::Fungsi(c) => write!(f, "<fungsi {}>", c.proto.name),
+            Value::Proto(p) => write!(f, "<proto {}>", p.name),
             Value::Larik(l) => write!(f, "{}", l.borrow()),
             Value::Tabel(t) => write!(f, "{}", t.borrow()),
             Value::Grafik(g) => write!(f, "{}", g.borrow()),
@@ -148,7 +202,8 @@ impl PartialEq for Value {
             (Value::Kosong, Value::Kosong) => true,
             (Value::Daftar(a), Value::Daftar(b)) => Rc::ptr_eq(a, b),
             (Value::Kamus(a), Value::Kamus(b)) => Rc::ptr_eq(a, b),
-            (Value::Fungsi { chunk: a, .. }, Value::Fungsi { chunk: b, .. }) => Rc::ptr_eq(a, b),
+            (Value::Fungsi(a), Value::Fungsi(b)) => Rc::ptr_eq(a, b),
+            (Value::Proto(a), Value::Proto(b)) => Rc::ptr_eq(a, b),
             (Value::Larik(a), Value::Larik(b)) => Rc::ptr_eq(a, b) || *a.borrow() == *b.borrow(),
             (Value::Tabel(a), Value::Tabel(b)) => Rc::ptr_eq(a, b) || *a.borrow() == *b.borrow(),
             (Value::Grafik(a), Value::Grafik(b)) => Rc::ptr_eq(a, b) || *a.borrow() == *b.borrow(),

@@ -1,8 +1,9 @@
 use crate::value::Value;
 
 /// Versi bytecode — naikkan bila opcode/encoding berubah.
-/// Selama angka ini konstan, bytecode v1 kompatibel antar-rilis.
-pub const BYTECODE_VERSION: u32 = 1;
+/// v2 (Paket A): tambah 0x16..0x19 (`tetap` & upvalue), `0x62` (`BuatClosure`), `0x76` (`AmbilIris`);
+/// seluruh 53 opcode v1 tetap kompatibel.
+pub const BYTECODE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -23,6 +24,10 @@ pub enum OpCode {
     // Variabel global (nama string di konstanta)
     AmbilGlobalNama = 0x14,
     SimpanGlobalNama = 0x15,
+    DeklarasiKonstantaGlobal = 0x16,
+    AmbilUpvalue = 0x17,
+    SimpanUpvalue = 0x18,
+    TutupUpvalue = 0x19,
 
     // Aritmatika
     Tambah = 0x20,
@@ -56,6 +61,7 @@ pub enum OpCode {
     // Fungsi
     Panggil = 0x60, // operand: jumlah argumen (u8)
     Kembali = 0x61,
+    BuatClosure = 0x62, // operand: index proto di konstanta (u16)
 
     // Daftar / Array
     BuatDaftar = 0x70, // operand: jumlah elemen (u16)
@@ -64,6 +70,7 @@ pub enum OpCode {
     PanjangDaftar = 0x73,
     TambahDaftar = 0x74, // method .tambah()
     HapusIndeks = 0x75,  // hapus a[i]
+    AmbilIris = 0x76,    // slicing a[awal:akhir:langkah]
 
     // Kamus / Dictionary
     BuatKamus = 0x80, // operand: jumlah pasangan (u16)
@@ -102,6 +109,10 @@ impl OpCode {
             0x13 => Some(OpCode::SimpanGlobal),
             0x14 => Some(OpCode::AmbilGlobalNama),
             0x15 => Some(OpCode::SimpanGlobalNama),
+            0x16 => Some(OpCode::DeklarasiKonstantaGlobal),
+            0x17 => Some(OpCode::AmbilUpvalue),
+            0x18 => Some(OpCode::SimpanUpvalue),
+            0x19 => Some(OpCode::TutupUpvalue),
             0x20 => Some(OpCode::Tambah),
             0x21 => Some(OpCode::Kurang),
             0x22 => Some(OpCode::Kali),
@@ -125,12 +136,14 @@ impl OpCode {
             0x53 => Some(OpCode::Loop),
             0x60 => Some(OpCode::Panggil),
             0x61 => Some(OpCode::Kembali),
+            0x62 => Some(OpCode::BuatClosure),
             0x70 => Some(OpCode::BuatDaftar),
             0x71 => Some(OpCode::AmbilIndeks),
             0x72 => Some(OpCode::SimpanIndeks),
             0x73 => Some(OpCode::PanjangDaftar),
             0x74 => Some(OpCode::TambahDaftar),
             0x75 => Some(OpCode::HapusIndeks),
+            0x76 => Some(OpCode::AmbilIris),
             0x80 => Some(OpCode::BuatKamus),
             0x81 => Some(OpCode::AmbilKunci),
             0x82 => Some(OpCode::SimpanKunci),
@@ -163,6 +176,10 @@ impl OpCode {
             OpCode::SimpanGlobal => "SimpanGlobal",
             OpCode::AmbilGlobalNama => "AmbilGlobalNama",
             OpCode::SimpanGlobalNama => "SimpanGlobalNama",
+            OpCode::DeklarasiKonstantaGlobal => "DeklarasiKonstantaGlobal",
+            OpCode::AmbilUpvalue => "AmbilUpvalue",
+            OpCode::SimpanUpvalue => "SimpanUpvalue",
+            OpCode::TutupUpvalue => "TutupUpvalue",
             OpCode::Tambah => "Tambah",
             OpCode::Kurang => "Kurang",
             OpCode::Kali => "Kali",
@@ -186,12 +203,14 @@ impl OpCode {
             OpCode::Loop => "Loop",
             OpCode::Panggil => "Panggil",
             OpCode::Kembali => "Kembali",
+            OpCode::BuatClosure => "BuatClosure",
             OpCode::BuatDaftar => "BuatDaftar",
             OpCode::AmbilIndeks => "AmbilIndeks",
             OpCode::SimpanIndeks => "SimpanIndeks",
             OpCode::PanjangDaftar => "PanjangDaftar",
             OpCode::TambahDaftar => "TambahDaftar",
             OpCode::HapusIndeks => "HapusIndeks",
+            OpCode::AmbilIris => "AmbilIris",
             OpCode::BuatKamus => "BuatKamus",
             OpCode::AmbilKunci => "AmbilKunci",
             OpCode::SimpanKunci => "SimpanKunci",
@@ -298,10 +317,10 @@ mod tests {
         }
     }
 
-    /// Golden test: daftar opcode v1 yang diketahui.
+    /// Golden test: daftar opcode v2 yang diketahui.
     /// Gagal kalau ada opcode ditambah/dihapus tanpa update daftar ini.
     #[test]
-    fn opcode_v1_daftar_lengkap() {
+    fn opcode_v2_daftar_lengkap() {
         let known: Vec<(u8, &str)> = vec![
             (0x00, "Konstanta"),
             (0x01, "Pop"),
@@ -312,6 +331,10 @@ mod tests {
             (0x13, "SimpanGlobal"),
             (0x14, "AmbilGlobalNama"),
             (0x15, "SimpanGlobalNama"),
+            (0x16, "DeklarasiKonstantaGlobal"),
+            (0x17, "AmbilUpvalue"),
+            (0x18, "SimpanUpvalue"),
+            (0x19, "TutupUpvalue"),
             (0x20, "Tambah"),
             (0x21, "Kurang"),
             (0x22, "Kali"),
@@ -335,12 +358,14 @@ mod tests {
             (0x53, "Loop"),
             (0x60, "Panggil"),
             (0x61, "Kembali"),
+            (0x62, "BuatClosure"),
             (0x70, "BuatDaftar"),
             (0x71, "AmbilIndeks"),
             (0x72, "SimpanIndeks"),
             (0x73, "PanjangDaftar"),
             (0x74, "TambahDaftar"),
             (0x75, "HapusIndeks"),
+            (0x76, "AmbilIris"),
             (0x80, "BuatKamus"),
             (0x81, "AmbilKunci"),
             (0x82, "SimpanKunci"),
@@ -378,15 +403,15 @@ mod tests {
         assert_eq!(
             total,
             known.len(),
-            "jumlah opcode berubah dari v1 ({} vs {})",
+            "jumlah opcode berubah dari v2 ({} vs {})",
             known.len(),
             total
         );
     }
 
-    /// Bytecode version harus 1 (beku sampai breaking change).
+    /// Bytecode version v2 (Paket A).
     #[test]
-    fn bytecode_version_sama_dengan_1() {
-        assert_eq!(BYTECODE_VERSION, 1);
+    fn bytecode_version_sama_dengan_2() {
+        assert_eq!(BYTECODE_VERSION, 2);
     }
 }

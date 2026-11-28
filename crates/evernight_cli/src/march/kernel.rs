@@ -91,12 +91,15 @@ impl MarchKernel {
 
         // 3. Bytecode Compilation
         let mut compiler = Compiler::new();
-        if let Err(err_str) = compiler.compile(&ast) {
+        if let Err(e) = compiler.compile_checked(&ast) {
             return (
                 urutan,
                 MarchOutput {
                     tipe: "error".to_string(),
-                    konten: format!("BAHAYA [KOMPILASI] - {}", err_str),
+                    konten: format!(
+                        "BAHAYA [{}] Baris {} (Kolom {}) - {}",
+                        e.code, e.line, e.column, e.message
+                    ),
                     baris_tabel: None,
                     kolom_tabel: None,
                     svg: None,
@@ -275,5 +278,27 @@ mod tests {
         let (_seq, out) = kernel.jalankan_sel("cetak(test_var)");
         assert_eq!(out.tipe, "error");
         assert!(out.konten.contains("BAHAYA"));
+    }
+
+    #[test]
+    fn test_kernel_tetap_dan_closure_lintas_sel() {
+        let mut kernel = MarchKernel::new(PathBuf::from("."));
+
+        // Sel 1: Deklarasi konstanta tetap & closure stateful
+        let (_s1, out1) = kernel.jalankan_sel(
+            "tetap batas = 10\nfungsi buat_cnt(awal = 0) {\n  variabel v = awal\n  kembali fungsi() { v += 1; kembali v }\n}\nvariabel cnt = buat_cnt(batas)",
+        );
+        assert_ne!(out1.tipe, "error", "{}", out1.konten);
+
+        // Sel 2: Ubah tetap dari sel 1 harus gagal BAHAYA [VARIABLE]
+        let (_s2, out2) = kernel.jalankan_sel("batas = 99");
+        assert_eq!(out2.tipe, "error");
+        assert!(out2.konten.contains("BAHAYA"), "{}", out2.konten);
+        assert!(out2.konten.contains("VARIABLE"), "{}", out2.konten);
+
+        // Sel 3: Closure dari sel 1 tetap mempertahankan state upvalue lintas sel
+        let (_s3, out3) = kernel.jalankan_sel("cetak(cnt(), \",\", cnt())");
+        assert_eq!(out3.tipe, "teks", "{}", out3.konten);
+        assert!(out3.konten.contains("11,12"), "{}", out3.konten);
     }
 }

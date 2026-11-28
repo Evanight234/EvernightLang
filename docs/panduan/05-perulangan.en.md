@@ -158,13 +158,8 @@ Index nilai 9 = 2
 - **`for i in range(...)` / `while true`**: that style belongs to another
   language. Here: `untuk i dari 0 sampai 5` and `selama benar { ... }`.
 - **Forgetting to update the `selama` condition** → infinite loop.
-- **`berhenti`/`lanjut` followed by other code in the same block** → the loop
-  variable can no longer be read (`BAHAYA [VARIABLE]`). Put `berhenti`/`lanjut`
-  as the **last statement** in its block.
-- **`lanjut` inside `untuk ... dari ...` or `untuk ... dalam ...`** is not stable
-  in v0.1.0 (the counter does not increment / the loop variable disappears). Use
-  `selama` for the `lanjut` pattern.
-- **`untuk ... dalam` emits `PERINGATAN [WKVAR] Variabel '(indeks)'/'(koleksi)'`**
-  : known compiler noise, safe to ignore; the program still runs normally.
+- **`berhenti` and `lanjut`** work cleanly inside `selama`, `untuk ... dari ...`,
+  and `untuk ... dalam ...` (including when loop variables are captured by a
+  closure, which captures a distinct binding per iteration as of v0.3.0).
 - **`dari ... sampai ...` is not exclusive**: if you want to stop before the
   bound, write the end bound minus 1.

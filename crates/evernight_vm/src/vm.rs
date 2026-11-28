@@ -8,7 +8,7 @@ use crate::matra::{
     PencarianKisi, PipaKerja, Smote, TalaBayes,
 };
 
-use crate::value::Value;
+use crate::value::{ClosureObj, GlobalEnv, GlobalEnvRef, UpvalueObj, UpvalueRef, Value};
 
 use evernight_core::errors::EvernightError;
 
@@ -31,9 +31,11 @@ struct CallFrame {
 
     stack_base: usize,
 
-    module_path: Option<String>,
+    upvalues: Vec<UpvalueRef>,
 
-    module_before: HashSet<String>,
+    globals: GlobalEnvRef,
+
+    module_path: Option<String>,
 }
 
 struct Handler {
@@ -81,9 +83,11 @@ impl PendingCback {
 pub struct Vm {
     stack: Vec<Value>,
 
-    globals: HashMap<String, Value>,
+    globals: GlobalEnvRef,
 
     frames: Vec<CallFrame>,
+
+    open_upvalues: Vec<UpvalueRef>,
 
     handlers: Vec<Handler>,
 
@@ -131,9 +135,11 @@ impl Vm {
         Self {
             stack: Vec::new(),
 
-            globals: HashMap::new(),
+            globals: Rc::new(RefCell::new(GlobalEnv::default())),
 
             frames: Vec::new(),
+
+            open_upvalues: Vec::new(),
 
             handlers: Vec::new(),
 
@@ -275,9 +281,11 @@ impl Vm {
     pub fn run(&mut self, chunk: Chunk) -> Result<Value, EvernightError> {
         self.stack.clear();
 
-        self.globals.clear();
+        self.globals = Rc::new(RefCell::new(GlobalEnv::default()));
 
         self.frames.clear();
+
+        self.open_upvalues.clear();
 
         self.handlers.clear();
 
@@ -302,6 +310,8 @@ impl Vm {
         self.stack.clear();
 
         self.frames.clear();
+
+        self.open_upvalues.clear();
 
         self.handlers.clear();
 
@@ -348,9 +358,11 @@ impl Vm {
 
             stack_base: 0,
 
-            module_path: None,
+            upvalues: Vec::new(),
 
-            module_before: HashSet::new(),
+            globals: self.globals.clone(),
+
+            module_path: None,
         });
 
         while self.frames.last().is_some() {
@@ -456,8 +468,17 @@ impl Vm {
                         }
                     };
 
-                    if let Some(val) = self.globals.get(&name) {
-                        self.stack.push(val.clone());
+                    let val_opt = self
+                        .frames
+                        .last()
+                        .unwrap()
+                        .globals
+                        .borrow()
+                        .values
+                        .get(&name)
+                        .cloned();
+                    if let Some(val) = val_opt {
+                        self.stack.push(val);
                     } else {
                         raise!(
                             self,
@@ -482,7 +503,49 @@ impl Vm {
 
                     let val = self.stack.pop().unwrap();
 
-                    self.globals.insert(name, val);
+                    let genv = self.frames.last().unwrap().globals.clone();
+                    let is_const = genv.borrow().consts.contains(&name);
+                    if is_const {
+                        raise!(
+                            self,
+                            rchunk,
+                            "VARIABLE",
+                            &format!("Tidak dapat mengubah nilai konstanta 'tetap' '{}'!", name),
+                            line
+                        );
+                    }
+
+                    genv.borrow_mut().values.insert(name, val);
+                }
+
+                Some(OpCode::DeklarasiKonstantaGlobal) => {
+                    let idx = self.read_u16(&chunk);
+
+                    let name = match &chunk.constants[idx as usize] {
+                        Value::Teks(s) => s.clone(),
+
+                        _ => {
+                            raise!(self, rchunk, "TYPE", "Bukan nama variabel", line);
+                        }
+                    };
+
+                    let val = self.stack.pop().unwrap();
+
+                    let genv = self.frames.last().unwrap().globals.clone();
+                    let is_const = genv.borrow().consts.contains(&name);
+                    if is_const {
+                        raise!(
+                            self,
+                            rchunk,
+                            "VARIABLE",
+                            &format!("Tidak dapat mengubah nilai konstanta 'tetap' '{}'!", name),
+                            line
+                        );
+                    }
+
+                    let mut g = genv.borrow_mut();
+                    g.values.insert(name.clone(), val);
+                    g.consts.insert(name);
                 }
 
                 Some(OpCode::AmbilGlobal) => {
@@ -496,8 +559,17 @@ impl Vm {
                         }
                     };
 
-                    if let Some(val) = self.globals.get(&name) {
-                        self.stack.push(val.clone());
+                    let val_opt = self
+                        .frames
+                        .last()
+                        .unwrap()
+                        .globals
+                        .borrow()
+                        .values
+                        .get(&name)
+                        .cloned();
+                    if let Some(val) = val_opt {
+                        self.stack.push(val);
                     } else {
                         raise!(
                             self,
@@ -522,7 +594,51 @@ impl Vm {
 
                     let val = self.stack.pop().unwrap();
 
-                    self.globals.insert(name, val);
+                    let genv = self.frames.last().unwrap().globals.clone();
+                    let is_const = genv.borrow().consts.contains(&name);
+                    if is_const {
+                        raise!(
+                            self,
+                            rchunk,
+                            "VARIABLE",
+                            &format!("Tidak dapat mengubah nilai konstanta 'tetap' '{}'!", name),
+                            line
+                        );
+                    }
+
+                    genv.borrow_mut().values.insert(name, val);
+                }
+
+                Some(OpCode::AmbilUpvalue) => {
+                    let idx = self.read_u16(&chunk) as usize;
+                    let uv = self.frames.last().unwrap().upvalues[idx].clone();
+                    let val = match &*uv.borrow() {
+                        UpvalueObj::Terbuka(slot) => self.stack[*slot].clone(),
+                        UpvalueObj::Tertutup(v) => v.clone(),
+                    };
+                    self.stack.push(val);
+                }
+
+                Some(OpCode::SimpanUpvalue) => {
+                    let idx = self.read_u16(&chunk) as usize;
+                    let val = self.stack.pop().unwrap();
+                    let uv = self.frames.last().unwrap().upvalues[idx].clone();
+                    let mut uv_ref = uv.borrow_mut();
+                    match &mut *uv_ref {
+                        UpvalueObj::Terbuka(slot) => {
+                            self.stack[*slot] = val;
+                        }
+                        UpvalueObj::Tertutup(v) => {
+                            *v = val;
+                        }
+                    }
+                }
+
+                Some(OpCode::TutupUpvalue) => {
+                    if !self.stack.is_empty() {
+                        self.close_upvalues(self.stack.len() - 1);
+                        self.stack.pop();
+                    }
                 }
 
                 Some(OpCode::Tambah) => {
@@ -1035,38 +1151,40 @@ impl Vm {
                     let func_val = self.stack[base].clone();
 
                     match func_val {
-                        Value::Fungsi {
-                            name,
-
-                            arity,
-
-                            chunk: fchunk,
-                        } => {
-                            if arity != arg_count {
-                                raise!(
-                                    self,
-                                    rchunk,
-                                    "FUNGSI",
-                                    &format!(
+                        Value::Fungsi(closure) => {
+                            let proto = &closure.proto;
+                            if arg_count < proto.min_arity || arg_count > proto.arity {
+                                let msg = if proto.min_arity == proto.arity {
+                                    format!(
                                         "Fungsi '{}' butuh {} argumen, diberikan {}",
-                                        name, arity, arg_count
-                                    ),
-                                    line
-                                );
+                                        proto.name, proto.arity, arg_count
+                                    )
+                                } else {
+                                    format!(
+                                        "Fungsi '{}' butuh {} sampai {} argumen, diberikan {}",
+                                        proto.name, proto.min_arity, proto.arity, arg_count
+                                    )
+                                };
+                                raise!(self, rchunk, "FUNGSI", &msg, line);
                             }
 
                             self.stack.remove(base);
 
                             self.frames.push(CallFrame {
-                                chunk: fchunk,
+                                chunk: proto.chunk.clone(),
 
-                                ip: 0,
+                                ip: proto.entry_ip(arg_count),
 
                                 stack_base: base,
 
-                                module_path: None,
+                                upvalues: closure.upvalues.clone(),
 
-                                module_before: HashSet::new(),
+                                globals: closure
+                                    .globals
+                                    .clone()
+                                    .unwrap_or_else(|| self.globals.clone()),
+
+                                module_path: None,
                             });
                         }
 
@@ -1118,6 +1236,8 @@ impl Vm {
 
                         self.handlers.retain(|h| !Rc::ptr_eq(&h.chunk, &fchunk));
 
+                        self.close_upvalues(frame.stack_base);
+
                         self.stack.truncate(frame.stack_base);
                     }
 
@@ -1126,6 +1246,43 @@ impl Vm {
                     }
 
                     self.stack.push(result);
+                }
+
+                Some(OpCode::BuatClosure) => {
+                    let idx = self.read_u16(&chunk) as usize;
+                    let proto = match &chunk.constants[idx] {
+                        Value::Proto(p) => p.clone(),
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "RUNTIME",
+                                "Konstanta bukan prototipe fungsi",
+                                line
+                            );
+                        }
+                    };
+                    let (stack_base, parent_upvalues, frame_globals) = {
+                        let frame = self.frames.last().unwrap();
+                        (
+                            frame.stack_base,
+                            frame.upvalues.clone(),
+                            frame.globals.clone(),
+                        )
+                    };
+                    let mut upvalues = Vec::with_capacity(proto.upvalue_descs.len());
+                    for desc in &proto.upvalue_descs {
+                        if desc.is_local {
+                            upvalues.push(self.capture_upvalue(stack_base + desc.index as usize));
+                        } else {
+                            upvalues.push(parent_upvalues[desc.index as usize].clone());
+                        }
+                    }
+                    self.stack.push(Value::Fungsi(Rc::new(ClosureObj {
+                        proto,
+                        upvalues,
+                        globals: Some(frame_globals),
+                    })));
                 }
 
                 Some(OpCode::BuatDaftar) => {
@@ -3264,6 +3421,80 @@ impl Vm {
                     }
                 }
 
+                Some(OpCode::AmbilIris) => {
+                    let step = self.stack.pop().unwrap();
+                    let end = self.stack.pop().unwrap();
+                    let start = self.stack.pop().unwrap();
+                    let target = self.stack.pop().unwrap();
+
+                    match &target {
+                        Value::Daftar(list) => {
+                            let list = list.borrow();
+                            match hitung_indeks_iris(list.len(), &start, &end, &step) {
+                                Ok(idxs) => {
+                                    let res: Vec<Value> =
+                                        idxs.into_iter().map(|i| list[i].clone()).collect();
+                                    self.stack.push(Value::Daftar(Rc::new(RefCell::new(res))));
+                                }
+                                Err((code, msg)) => raise!(self, rchunk, code, &msg, line),
+                            }
+                        }
+
+                        Value::Teks(s) => {
+                            let chars: Vec<char> = s.chars().collect();
+                            match hitung_indeks_iris(chars.len(), &start, &end, &step) {
+                                Ok(idxs) => {
+                                    let res: String = idxs.into_iter().map(|i| chars[i]).collect();
+                                    self.stack.push(Value::Teks(res));
+                                }
+                                Err((code, msg)) => raise!(self, rchunk, code, &msg, line),
+                            }
+                        }
+
+                        Value::Larik(arr) => {
+                            let arr = arr.borrow();
+                            if arr.bentuk.len() == 2 {
+                                let rows = arr.bentuk[0];
+                                let cols = arr.bentuk[1];
+                                match hitung_indeks_iris(rows, &start, &end, &step) {
+                                    Ok(idxs) => {
+                                        let mut data = Vec::with_capacity(idxs.len() * cols);
+                                        for &r in &idxs {
+                                            data.extend_from_slice(
+                                                &arr.data[r * cols..(r + 1) * cols],
+                                            );
+                                        }
+                                        let res =
+                                            MatraArray::dari_vektor_2d(data, idxs.len(), cols);
+                                        self.stack.push(Value::Larik(Rc::new(RefCell::new(res))));
+                                    }
+                                    Err((code, msg)) => raise!(self, rchunk, code, &msg, line),
+                                }
+                            } else {
+                                match hitung_indeks_iris(arr.data.len(), &start, &end, &step) {
+                                    Ok(idxs) => {
+                                        let data: Vec<f64> =
+                                            idxs.iter().map(|&i| arr.data[i]).collect();
+                                        let res = MatraArray::dari_vektor(data, vec![idxs.len()]);
+                                        self.stack.push(Value::Larik(Rc::new(RefCell::new(res))));
+                                    }
+                                    Err((code, msg)) => raise!(self, rchunk, code, &msg, line),
+                                }
+                            }
+                        }
+
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Tidak dapat melakukan slicing pada tipe ini",
+                                line
+                            );
+                        }
+                    }
+                }
+
                 Some(OpCode::HapusKunci) => {
                     let key = self.stack.pop().unwrap();
 
@@ -3637,16 +3868,10 @@ impl Vm {
                     self.handlers
                         .retain(|h| !Rc::ptr_eq(&h.chunk, &frame.chunk));
 
+                    self.close_upvalues(frame.stack_base);
+
                     if let Some(path) = &frame.module_path {
-                        // Kumpulkan exports dari globals baru yang ditambahkan modul.
-
-                        let mut exports = HashMap::new();
-
-                        for (k, v) in self.globals.iter() {
-                            if !frame.module_before.contains(k) {
-                                exports.insert(k.clone(), v.clone());
-                            }
-                        }
+                        let exports = frame.globals.borrow().values.clone();
 
                         self.importing.remove(path);
 
@@ -3679,6 +3904,35 @@ impl Vm {
         Ok(self.stack.pop().unwrap_or(Value::Kosong))
     }
 
+    fn capture_upvalue(&mut self, stack_idx: usize) -> UpvalueRef {
+        for uv in &self.open_upvalues {
+            if let UpvalueObj::Terbuka(idx) = *uv.borrow() {
+                if idx == stack_idx {
+                    return uv.clone();
+                }
+            }
+        }
+        let uv = Rc::new(RefCell::new(UpvalueObj::Terbuka(stack_idx)));
+        self.open_upvalues.push(uv.clone());
+        uv
+    }
+
+    fn close_upvalues(&mut self, from_slot: usize) {
+        self.open_upvalues.retain(|uv| {
+            let slot_opt = match *uv.borrow() {
+                UpvalueObj::Terbuka(slot) if slot >= from_slot => Some(slot),
+                _ => None,
+            };
+            if let Some(slot) = slot_opt {
+                let val = self.stack[slot].clone();
+                *uv.borrow_mut() = UpvalueObj::Tertutup(val);
+                false
+            } else {
+                matches!(*uv.borrow(), UpvalueObj::Terbuka(_))
+            }
+        });
+    }
+
     fn raise(
         &mut self,
 
@@ -3696,6 +3950,8 @@ impl Vm {
             .rposition(|h| Rc::ptr_eq(&h.chunk, chunk))
         {
             let handler = self.handlers.remove(pos);
+
+            self.close_upvalues(handler.stack_len);
 
             self.stack.truncate(handler.stack_len);
 
@@ -4931,11 +5187,32 @@ impl Vm {
 
         line: usize,
     ) -> Result<(), EvernightError> {
-        if module == "matra" || module.starts_with("matra.") || module.starts_with("matra/") {
+        if module == "matra" {
             let exports = crate::matra::buat_modul_matra();
 
             self.stack.push(exports);
 
+            return Ok(());
+        }
+
+        if let Some(sub) = module
+            .strip_prefix("matra.")
+            .or_else(|| module.strip_prefix("matra/"))
+        {
+            let root = crate::matra::buat_modul_matra();
+            if let Value::Kamus(ref map_rc) = root {
+                let map = map_rc.borrow();
+                let mod_key = format!("modul_{}", sub);
+                if let Some(sub_val @ Value::Kamus(_)) = map.get(&mod_key) {
+                    self.stack.push(sub_val.clone());
+                    return Ok(());
+                }
+                if let Some(sub_val @ Value::Kamus(_)) = map.get(sub) {
+                    self.stack.push(sub_val.clone());
+                    return Ok(());
+                }
+            }
+            self.stack.push(root);
             return Ok(());
         }
 
@@ -5023,15 +5300,13 @@ impl Vm {
 
         let mut compiler = Compiler::new();
 
-        if let Err(e) = compiler.compile(&ast) {
-            return self.raise(rchunk, "FILE", &e, line);
+        if let Err(e) = compiler.compile_checked(&ast) {
+            return self.raise(rchunk, &e.code, &e.message, line);
         }
 
-        let before: HashSet<String> = self.globals.keys().cloned().collect();
+        let mod_globals = Rc::new(RefCell::new(GlobalEnv::default()));
 
         self.importing.insert(path_str.clone());
-
-        self.stack.truncate(self.stack_base());
 
         self.frames.push(CallFrame {
             chunk: Rc::new(compiler.chunk),
@@ -5040,9 +5315,11 @@ impl Vm {
 
             stack_base: self.stack.len(),
 
-            module_path: Some(path_str),
+            upvalues: Vec::new(),
 
-            module_before: before,
+            globals: mod_globals,
+
+            module_path: Some(path_str),
         });
 
         Ok(())
@@ -5094,7 +5371,7 @@ impl Vm {
             };
 
             let f = match &args[2] {
-                Value::Fungsi { .. } => args[2].clone(),
+                Value::Fungsi(_) => args[2].clone(),
 
                 _ => {
                     return self.raise(rchunk, "TYPE", "argumen 3 lipat harus berupa fungsi", line)
@@ -5110,7 +5387,7 @@ impl Vm {
             };
 
             let f = match &args[1] {
-                Value::Fungsi { .. } => args[1].clone(),
+                Value::Fungsi(_) => args[1].clone(),
 
                 _ => return self.raise(rchunk, "TYPE", "argumen 2 harus berupa fungsi", line),
             };
@@ -5118,15 +5395,15 @@ impl Vm {
             (d, f, Value::Kosong)
         };
 
-        let arity = match &func {
-            Value::Fungsi { arity, .. } => *arity,
+        let (min_arity, arity) = match &func {
+            Value::Fungsi(c) => (c.proto.min_arity, c.proto.arity),
 
             _ => unreachable!(),
         };
 
         let butuh_arity = if id == 42 { 2 } else { 1 };
 
-        if arity != butuh_arity {
+        if butuh_arity < min_arity || butuh_arity > arity {
             return self.raise(
                 rchunk,
                 "FUNGSI",
@@ -5183,15 +5460,22 @@ impl Vm {
 
         let func = p.func.clone();
 
-        let (chunk, arity) = match &func {
-            Value::Fungsi { arity, chunk, .. } => (chunk.clone(), *arity),
+        let (chunk, ip, upvalues, fn_globals, min_arity, arity) = match &func {
+            Value::Fungsi(c) => (
+                c.proto.chunk.clone(),
+                c.proto.entry_ip(args_to_push.len()),
+                c.upvalues.clone(),
+                c.globals.clone(),
+                c.proto.min_arity,
+                c.proto.arity,
+            ),
 
             _ => unreachable!(),
         };
 
         let stack_base = self.stack.len();
 
-        if args_to_push.len() != arity {
+        if args_to_push.len() < min_arity || args_to_push.len() > arity {
             return Err(EvernightError::bahaya(
                 "FUNGSI",
                 p.line,
@@ -5207,13 +5491,15 @@ impl Vm {
         self.frames.push(CallFrame {
             chunk,
 
-            ip: 0,
+            ip,
 
             stack_base,
 
-            module_path: None,
+            upvalues,
 
-            module_before: HashSet::new(),
+            globals: fn_globals.unwrap_or_else(|| self.globals.clone()),
+
+            module_path: None,
         });
 
         self.pending.last_mut().unwrap().sisa.remove(0);
@@ -9878,7 +10164,7 @@ fn nilai_sama(a: &Value, b: &Value) -> bool {
 
         (Value::Kamus(x), Value::Kamus(y)) => Rc::ptr_eq(x, y),
 
-        (Value::Fungsi { chunk: x, .. }, Value::Fungsi { chunk: y, .. }) => Rc::ptr_eq(x, y),
+        (Value::Fungsi(x), Value::Fungsi(y)) => Rc::ptr_eq(x, y),
 
         _ => false,
     }
@@ -10161,6 +10447,92 @@ fn iso_8601(milis: i64) -> String {
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
         tahun, bulan, tgl, jam, menit, dtk, sisa
     )
+}
+
+fn parse_slice_int(val: &Value) -> Result<Option<i64>, (&'static str, String)> {
+    match val {
+        Value::Kosong => Ok(None),
+        Value::Angka(n) => {
+            if !n.is_finite() || n.fract() != 0.0 {
+                return Err((
+                    "TYPE",
+                    "Indeks dan langkah slice harus berupa bilangan bulat".to_string(),
+                ));
+            }
+            Ok(Some(*n as i64))
+        }
+        _ => Err((
+            "TYPE",
+            "Indeks dan langkah slice harus berupa bilangan bulat".to_string(),
+        )),
+    }
+}
+
+fn hitung_indeks_iris(
+    len: usize,
+    start: &Value,
+    end: &Value,
+    step: &Value,
+) -> Result<Vec<usize>, (&'static str, String)> {
+    let start_opt = parse_slice_int(start)?;
+    let end_opt = parse_slice_int(end)?;
+    let step_val = parse_slice_int(step)?.unwrap_or(1);
+
+    if step_val == 0 {
+        return Err(("INDEX", "Langkah slice tidak boleh nol!".to_string()));
+    }
+
+    let len_i = len as i64;
+    let mut hasil = Vec::new();
+
+    if step_val > 0 {
+        let mut s = start_opt.unwrap_or(0);
+        if s < 0 {
+            s = s.saturating_add(len_i);
+        }
+        s = s.clamp(0, len_i);
+
+        let mut e = end_opt.unwrap_or(len_i);
+        if e < 0 {
+            e = e.saturating_add(len_i);
+        }
+        e = e.clamp(0, len_i);
+
+        let mut i = s;
+        while i < e {
+            hasil.push(i as usize);
+            i = i.saturating_add(step_val);
+        }
+    } else {
+        if len == 0 {
+            return Ok(hasil);
+        }
+        let s = match start_opt {
+            Some(mut x) => {
+                if x < 0 {
+                    x = x.saturating_add(len_i);
+                }
+                x.clamp(-1, len_i - 1)
+            }
+            None => len_i - 1,
+        };
+        let e = match end_opt {
+            Some(mut x) => {
+                if x < 0 {
+                    x = x.saturating_add(len_i);
+                }
+                x.clamp(-1, len_i - 1)
+            }
+            None => -1,
+        };
+        let mut i = s;
+        while i > e {
+            hasil.push(i as usize);
+            i = i.saturating_add(step_val);
+        }
+    }
+
+    Ok(hasil)
 }
 
 impl Default for Vm {

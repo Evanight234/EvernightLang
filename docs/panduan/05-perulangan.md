@@ -154,7 +154,5 @@ Index nilai 9 = 2
 
 - **`for i in range(...)` / `while true`** — gaya itu bahasa lain. Di sini: `untuk i dari 0 sampai 5` dan `selama benar { ... }`.
 - **Lupa memperbarui kondisi `selama`** → perulangan tak berujung.
-- **`berhenti`/`lanjut` diikuti kode lain di blok yang sama** → variabel loop tidak terbaca lagi (`BAHAYA [VARIABLE]`). Letakkan `berhenti`/`lanjut` sebagai **pernyataan terakhir** dalam bloknya.
-- **`lanjut` di dalam `untuk ... dari ...` atau `untuk ... dalam ...`** belum stabil pada v0.1.0 (counter tidak bertambah / variabel loop hilang). Gunakan `selama` untuk pola `lanjut`.
-- **`untuk ... dalam` memunculkan `PERINGATAN [WKVAR] Variabel '(indeks)'/'(koleksi)'`** — kebisingan compiler yang diketahui dan aman diabaikan; program tetap berjalan normal.
+- **`berhenti` dan `lanjut`** dapat dipakai bebas di dalam `selama`, `untuk ... dari ...`, maupun `untuk ... dalam ...` (termasuk saat menangkap variabel iterasi ke dalam *closure*, yang diikat secara terpisah per iterasi sejak v0.3.0).
 - **`dari ... sampai ...` bukan eksklusif** — kalau mau berhenti sebelum batas, tulis batas akhir dikurangi 1.

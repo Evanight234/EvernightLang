@@ -3,7 +3,7 @@
 > Specification of the `daftar` (list) data type for EvernightLanguage.
 > Semantics adopt Python 1:1 with Indonesian keywords & method names.
 >
-> **Implementation (2026-09-10):** method syntax `a.tambah(x)` is **not yet supported**: use the `daftar` module's global functions (`tambah(a, x)`, `sisip(a, i, x)`, `hapus(a, nil)`, etc; implementation & full table in `STDLIB.md §C`). The `hapus a[i]` statement removes an element by index (negative wrap, out-of-range `BAHAYA [INDEX]`). Slicing `a[awal:akhir]`, `a * n`, `nilai dalam a`, and the `ambil`/`bersihkan` methods are also still deferred (table rows below = design targets).
+> **Implementation (2026-11-23):** slicing `a[awal:akhir:langkah]` is **now supported** (Paket A1) for `daftar`, `teks` (UTF-8), and `larik` (1D/2D). Method syntax `a.tambah(x)` is **not yet supported**: use the `daftar` module's global functions (`tambah(a, x)`, `sisip(a, i, x)`, `hapus(a, nil)`, etc; implementation & full table in `STDLIB.md §C`). The `hapus a[i]` statement removes an element by index (negative wrap, out-of-range `BAHAYA [INDEX]`). `a * n`, `nilai dalam a`, and the `ambil`/`bersihkan` methods remain deferred (table rows below = design targets).
 
 ## 1. Decisions Already Made
 

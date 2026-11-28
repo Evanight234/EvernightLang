@@ -16,7 +16,7 @@ evernight <berkas.eve> [opsi]     jalankan berkas (default-run)
 evernight run <berkas.eve> [opsi] jalankan berkas (subcommand eksplisit)
 evernight <berkas.eve> -- arg1    kirim argumen ke program Anda
 evernight --bantuan | -h          panduan bantuan
-evernight --versi  | -v           versi (contoh: EvernightLanguage v0.1.0)
+evernight --versi  | -v           versi (contoh: EvernightLanguage v0.3.0)
 ```
 
 ## Subcommand
@@ -24,6 +24,7 @@ evernight --versi  | -v           versi (contoh: EvernightLanguage v0.1.0)
 | Subcommand | Fungsi |
 |------------|--------|
 | `run <berkas.eve>` | Jalankan berkas `.eve` |
+| `march [berkas.emlbn]` | Buka Web Notebook interaktif March (`.emlbn`) |
 | `format <berkas.eve>` | Rapikan indentasi & spasi |
 | `lint <berkas.eve>` | Periksa gaya kode (aturan `WK*`) |
 | `pkg init \| jalankan \| daftar` | Kelola proyek (`eve.json`, manifest) |
@@ -109,7 +110,7 @@ Di dalam program, argumen diambil dengan fungsi bawaan `argumen()` (mengembalika
 Jalankan `evernight` tanpa argumen:
 
 ```text
-EvernightLanguage REPL (v0.1.0)
+EvernightLanguage REPL (v0.3.0)
 Ketik kode Evernight atau  :bantuan  untuk daftar perintah,  :keluar  untuk selesai.
 
 eve> cetak(2 + 3)

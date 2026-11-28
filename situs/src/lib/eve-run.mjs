@@ -66,6 +66,7 @@ export function terjemah(src) {
 
   // 3. buang impor (modul dianggap tersedia global di demo)
   s = s.replace(/^\s*impor\s+.*$/gm, '');
+  s = s.replace(/^\s*dari\s+.*\bimpor\b.*$/gm, '');
 
   // 4. perulangan
   s = s.replace(

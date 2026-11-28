@@ -1,5 +1,5 @@
 use evernight_core::errors::{ErrorLevel, EvernightError};
-use evernight_vm::{Chunk, OpCode};
+use evernight_vm::{Chunk, OpCode, Value};
 
 pub fn format_error(err: &EvernightError, source: Option<&str>, use_color: bool) -> String {
     let (level_str, level_color) = match err.level {
@@ -67,28 +67,41 @@ pub fn disassemble_chunk(chunk: &Chunk, name: &str) -> String {
                 | OpCode::SimpanGlobal
                 | OpCode::AmbilGlobalNama
                 | OpCode::SimpanGlobalNama
-                | OpCode::Lompat
-                | OpCode::LompatJikaSalah
-                | OpCode::LompatJikaBenar
-                | OpCode::Loop
-                | OpCode::ImporModul => {
+                | OpCode::DeklarasiKonstantaGlobal
+                | OpCode::AmbilUpvalue
+                | OpCode::SimpanUpvalue
+                | OpCode::BuatClosure
+                | OpCode::BuatDaftar
+                | OpCode::BuatKamus
+                | OpCode::Llempar
+                | OpCode::Pastikan => {
                     let operand = if offset + 2 < chunk.code.len() {
-                        let high = chunk.code[offset + 1] as u16;
-                        let low = chunk.code[offset + 2] as u16;
-                        (high << 8) | low
+                        u16::from_be_bytes([chunk.code[offset + 1], chunk.code[offset + 2]])
                     } else {
                         0
                     };
                     (format!("{:?} {}", opcode, operand), 3)
                 }
-                OpCode::Panggil | OpCode::PanggilBuiltin | OpCode::Baca | OpCode::BacaAngka => {
-                    let arg1 = chunk.code.get(offset + 1).copied().unwrap_or(0);
-                    let arg2 = chunk.code.get(offset + 2).copied().unwrap_or(0);
-                    if matches!(opcode, OpCode::PanggilBuiltin) {
-                        (format!("{:?} id:{} args:{}", opcode, arg1, arg2), 3)
+                OpCode::Lompat
+                | OpCode::LompatJikaSalah
+                | OpCode::LompatJikaBenar
+                | OpCode::Loop
+                | OpCode::BuatHandler => {
+                    let operand = if offset + 2 < chunk.code.len() {
+                        i16::from_be_bytes([chunk.code[offset + 1], chunk.code[offset + 2]])
                     } else {
-                        (format!("{:?} {}", opcode, arg1), 2)
-                    }
+                        0
+                    };
+                    (format!("{:?} {}", opcode, operand), 3)
+                }
+                OpCode::PanggilBuiltin => {
+                    let id = chunk.code.get(offset + 1).copied().unwrap_or(0);
+                    let args = chunk.code.get(offset + 2).copied().unwrap_or(0);
+                    (format!("{:?} id:{} args:{}", opcode, id, args), 3)
+                }
+                OpCode::Panggil | OpCode::Cetak | OpCode::Baca | OpCode::BacaAngka => {
+                    let arg = chunk.code.get(offset + 1).copied().unwrap_or(0);
+                    (format!("{:?} {}", opcode, arg), 2)
                 }
                 _ => (format!("{:?}", opcode), 1),
             };
@@ -104,6 +117,26 @@ pub fn disassemble_chunk(chunk: &Chunk, name: &str) -> String {
         }
     }
 
+    for c in &chunk.constants {
+        match c {
+            Value::Proto(proto) => {
+                out.push('\n');
+                out.push_str(&disassemble_chunk(
+                    &proto.chunk,
+                    &format!("proto {}", proto.name),
+                ));
+            }
+            Value::Fungsi(closure) => {
+                out.push('\n');
+                out.push_str(&disassemble_chunk(
+                    &closure.proto.chunk,
+                    &format!("fungsi {}", closure.proto.name),
+                ));
+            }
+            _ => {}
+        }
+    }
+
     out
 }
 
@@ -111,7 +144,8 @@ pub fn disassemble_chunk(chunk: &Chunk, name: &str) -> String {
 mod tests {
     use super::*;
     use evernight_core::errors::EvernightError;
-    use evernight_vm::Value;
+    use evernight_vm::FunctionProto;
+    use std::rc::Rc;
 
     #[test]
     fn test_format_error_no_color() {
@@ -145,5 +179,77 @@ mod tests {
         assert!(dis.contains("42"));
         assert!(dis.contains("Konstanta 0"));
         assert!(dis.contains("Kembali"));
+    }
+
+    #[test]
+    fn test_disassemble_v2_dan_impor_1_byte() {
+        let mut chunk = Chunk::new();
+        let name_idx = chunk.add_constant(Value::Teks("k".to_string()));
+        chunk.write(OpCode::ImporModul as u8, 1);
+        chunk.write(OpCode::AmbilIris as u8, 1);
+        chunk.write(OpCode::DeklarasiKonstantaGlobal as u8, 2);
+        chunk.write_u16(name_idx, 2);
+        chunk.write(OpCode::AmbilUpvalue as u8, 2);
+        chunk.write_u16(1, 2);
+        chunk.write(OpCode::SimpanUpvalue as u8, 2);
+        chunk.write_u16(2, 2);
+        chunk.write(OpCode::TutupUpvalue as u8, 2);
+        chunk.write(OpCode::Cetak as u8, 3);
+        chunk.write(1, 3);
+        chunk.write(OpCode::Henti as u8, 3);
+
+        let dis = disassemble_chunk(&chunk, "v2");
+        assert!(dis.contains("0000    1 ImporModul\n"), "Actual:\n{}", dis);
+        assert!(dis.contains("0001    | AmbilIris\n"), "Actual:\n{}", dis);
+        assert!(
+            dis.contains("0002    2 DeklarasiKonstantaGlobal 0\n"),
+            "Actual:\n{}",
+            dis
+        );
+        assert!(
+            dis.contains("0005    | AmbilUpvalue 1\n"),
+            "Actual:\n{}",
+            dis
+        );
+        assert!(
+            dis.contains("0008    | SimpanUpvalue 2\n"),
+            "Actual:\n{}",
+            dis
+        );
+        assert!(dis.contains("0011    | TutupUpvalue\n"), "Actual:\n{}", dis);
+        assert!(dis.contains("0012    3 Cetak 1\n"), "Actual:\n{}", dis);
+        assert!(dis.contains("0014    | Henti\n"), "Actual:\n{}", dis);
+    }
+
+    #[test]
+    fn test_disassemble_rekursif_proto() {
+        let mut inner = Chunk::new();
+        inner.write(OpCode::AmbilUpvalue as u8, 5);
+        inner.write_u16(0, 5);
+        inner.write(OpCode::Kembali as u8, 5);
+
+        let proto = Rc::new(FunctionProto {
+            name: "anak".to_string(),
+            arity: 0,
+            min_arity: 0,
+            default_offsets: vec![0],
+            chunk: Rc::new(inner),
+            upvalue_descs: vec![],
+        });
+
+        let mut outer = Chunk::new();
+        let proto_idx = outer.add_constant(Value::Proto(proto));
+        outer.write(OpCode::BuatClosure as u8, 1);
+        outer.write_u16(proto_idx, 1);
+        outer.write(OpCode::Henti as u8, 1);
+
+        let dis = disassemble_chunk(&outer, "utama");
+        assert!(dis.contains("BuatClosure 0"), "Actual:\n{}", dis);
+        assert!(
+            dis.contains("=== BYTECODE DISASSEMBLY (proto anak) ==="),
+            "Actual:\n{}",
+            dis
+        );
+        assert!(dis.contains("AmbilUpvalue 0"), "Actual:\n{}", dis);
     }
 }

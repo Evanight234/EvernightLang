@@ -476,6 +476,20 @@ pub fn buat_modul_matra() -> Value {
     // Submodul tabel (sebagai kamus bersarang untuk sintaks mt.tabel.baca_csv dsb)
     let mut tabel_map = HashMap::new();
     tabel_map.insert(
+        "tabel".to_string(),
+        Value::FungsiAsli {
+            name: "tabel".to_string(),
+            id: MATRA_FN_TABEL,
+        },
+    );
+    tabel_map.insert(
+        "dataframe".to_string(),
+        Value::FungsiAsli {
+            name: "dataframe".to_string(),
+            id: MATRA_FN_TABEL,
+        },
+    );
+    tabel_map.insert(
         "baca_csv".to_string(),
         Value::FungsiAsli {
             name: "baca_csv".to_string(),

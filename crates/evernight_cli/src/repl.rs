@@ -12,7 +12,12 @@ pub fn start_repl(use_color: bool) {
     let cyan = if use_color { "\x1b[36m" } else { "" };
     let yellow = if use_color { "\x1b[33m" } else { "" };
 
-    println!("{}EvernightLanguage REPL (v0.1.0){}", bold, reset);
+    println!(
+        "{}EvernightLanguage REPL (v{}){}",
+        bold,
+        env!("CARGO_PKG_VERSION"),
+        reset
+    );
     println!(
         "Ketik kode Evernight atau {} :bantuan {} untuk daftar perintah, {} :keluar {} untuk selesai.\n",
         yellow, reset, yellow, reset
@@ -151,8 +156,7 @@ fn execute_line(vm: &mut Vm, source: &str, use_color: bool) {
     };
 
     let mut compiler = Compiler::new();
-    if let Err(err_str) = compiler.compile(&ast) {
-        let err = evernight_core::errors::EvernightError::bahaya("COMPILE", 1, 0, err_str);
+    if let Err(err) = compiler.compile_checked(&ast) {
         eprint!("{}", format_error(&err, Some(source), use_color));
         return;
     }

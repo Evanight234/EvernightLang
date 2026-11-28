@@ -242,8 +242,7 @@ fn main() {
     }
 
     let mut compiler = Compiler::new();
-    if let Err(err_str) = compiler.compile(&ast) {
-        let err = evernight_core::errors::EvernightError::bahaya("COMPILE", 1, 0, err_str);
+    if let Err(err) = compiler.compile_checked(&ast) {
         eprint!("{}", format_error(&err, Some(&source), use_color));
         process::exit(1);
     }

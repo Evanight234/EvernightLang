@@ -77,7 +77,16 @@ pub fn document_symbols(text: &str) -> Vec<Value> {
                 name, line, params, ..
             } => {
                 let start = (*line).max(1) as u32 - 1;
-                let param_names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+                let param_names: Vec<String> = params
+                    .iter()
+                    .map(|p| {
+                        if p.default.is_some() {
+                            format!("{} = ...", p.name)
+                        } else {
+                            p.name.clone()
+                        }
+                    })
+                    .collect();
                 let detail = format!("fungsi({})", param_names.join(", "));
                 symbols.push(json!({
                     "name": name,

@@ -88,6 +88,8 @@ impl Parser {
             self.assert_statement()
         } else if self.match_token(&TokenType::Impor) {
             self.import_statement()
+        } else if self.match_token(&TokenType::Dari) {
+            self.parse_from_import_statement()
         } else if self.check(&TokenType::KurawalBuka) {
             let block = self.block()?;
             Ok(Statement::Block(block))
@@ -217,24 +219,50 @@ impl Parser {
 
     fn parameter_list(&mut self) -> Result<Vec<Param>, EvernightError> {
         let mut params = Vec::new();
+        let mut seen_default = false;
+        let mut seen_names = std::collections::HashSet::new();
 
         if !self.check(&TokenType::KurungTutup) {
             loop {
-                let name = match self.advance().token_type {
+                let tok = self.advance();
+                let line = tok.line;
+                let col = tok.column;
+                let name = match tok.token_type {
                     TokenType::Identifier(name) => name,
                     _ => {
                         return Err(EvernightError::bahaya(
                             "SYNTAX",
-                            self.previous().line,
-                            self.previous().column,
+                            line,
+                            col,
                             "Diharapkan nama parameter!",
                         ))
                     }
                 };
 
+                if !seen_names.insert(name.clone()) {
+                    return Err(EvernightError::bahaya(
+                        "SYNTAX",
+                        line,
+                        col,
+                        format!("Parameter duplikat '{}' pada deklarasi fungsi!", name),
+                    ));
+                }
+
                 let default = if self.match_token(&TokenType::Sama) {
+                    seen_default = true;
                     Some(self.expression()?)
                 } else {
+                    if seen_default {
+                        return Err(EvernightError::bahaya(
+                            "SYNTAX",
+                            line,
+                            col,
+                            format!(
+                                "Parameter wajib '{}' tidak boleh muncul setelah parameter dengan nilai default!",
+                                name
+                            ),
+                        ));
+                    }
                     None
                 };
 
@@ -468,22 +496,136 @@ impl Parser {
         })
     }
 
+    fn parse_module_path(&mut self, line: usize, col: usize) -> Result<String, EvernightError> {
+        match self.advance().token_type {
+            TokenType::Teks(name) => Ok(name),
+            TokenType::Identifier(mut name) => {
+                while self.match_token(&TokenType::Titik) {
+                    match self.advance().token_type {
+                        TokenType::Identifier(part) => {
+                            name.push('.');
+                            name.push_str(&part);
+                        }
+                        _ => {
+                            return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                line,
+                                col,
+                                "Diharapkan nama submodul setelah '.' pada path modul!",
+                            ));
+                        }
+                    }
+                }
+                Ok(name)
+            }
+            _ => Err(EvernightError::bahaya(
+                "SYNTAX",
+                line,
+                col,
+                "Diharapkan nama modul!",
+            )),
+        }
+    }
+
+    fn parse_import_items(
+        &mut self,
+        line: usize,
+        col: usize,
+    ) -> Result<Vec<ImportItem>, EvernightError> {
+        let mut items = Vec::new();
+        loop {
+            let name = match self.advance().token_type {
+                TokenType::Identifier(n) => n,
+                _ => {
+                    return Err(EvernightError::bahaya(
+                        "SYNTAX",
+                        line,
+                        col,
+                        "Diharapkan nama simbol yang diimpor!",
+                    ));
+                }
+            };
+            let alias = if self.match_token(&TokenType::Sebagai) {
+                match self.advance().token_type {
+                    TokenType::Identifier(a) => Some(a),
+                    _ => {
+                        return Err(EvernightError::bahaya(
+                            "SYNTAX",
+                            line,
+                            col,
+                            "Diharapkan nama alias setelah 'sebagai'!",
+                        ));
+                    }
+                }
+            } else {
+                None
+            };
+            items.push(ImportItem { name, alias });
+            if !self.match_token(&TokenType::Koma) {
+                break;
+            }
+        }
+        Ok(items)
+    }
+
+    fn is_selective_import_ahead(&self) -> bool {
+        if !matches!(self.peek().token_type, TokenType::Identifier(_)) {
+            return false;
+        }
+        match self.tokens.get(self.current + 1).map(|t| &t.token_type) {
+            Some(TokenType::Koma | TokenType::Dari) => true,
+            Some(TokenType::Sebagai) => {
+                matches!(
+                    self.tokens.get(self.current + 2).map(|t| &t.token_type),
+                    Some(TokenType::Identifier(_))
+                ) && matches!(
+                    self.tokens.get(self.current + 3).map(|t| &t.token_type),
+                    Some(TokenType::Koma | TokenType::Dari)
+                )
+            }
+            _ => false,
+        }
+    }
+
+    fn parse_from_import_statement(&mut self) -> Result<Statement, EvernightError> {
+        let line = self.previous().line;
+        let col = self.previous().column;
+
+        let module = self.parse_module_path(line, col)?;
+        self.consume(
+            &TokenType::Impor,
+            "Diharapkan kata kunci 'impor' setelah nama modul pada pernyataan 'dari'!",
+        )?;
+        let items = self.parse_import_items(line, col)?;
+
+        Ok(Statement::ImportStatement {
+            module,
+            alias: None,
+            items: Some(items),
+            line,
+        })
+    }
+
     fn import_statement(&mut self) -> Result<Statement, EvernightError> {
         let line = self.previous().line;
         let col = self.previous().column;
 
-        let module = match self.advance().token_type {
-            TokenType::Identifier(name) => name,
-            TokenType::Teks(name) => name,
-            _ => {
-                return Err(EvernightError::bahaya(
-                    "SYNTAX",
-                    line,
-                    col,
-                    "Diharapkan nama modul setelah kata kunci 'impor'!",
-                ))
-            }
-        };
+        if self.is_selective_import_ahead() {
+            let items = self.parse_import_items(line, col)?;
+            self.consume(
+                &TokenType::Dari,
+                "Diharapkan kata kunci 'dari' setelah daftar simbol impor!",
+            )?;
+            let module = self.parse_module_path(line, col)?;
+            return Ok(Statement::ImportStatement {
+                module,
+                alias: None,
+                items: Some(items),
+                line,
+            });
+        }
+
+        let module = self.parse_module_path(line, col)?;
 
         let alias = if self.match_token(&TokenType::Sebagai) {
             match self.advance().token_type {
@@ -863,12 +1005,11 @@ impl Parser {
                 };
             } else if self.match_token(&TokenType::SikuBuka) {
                 let line = self.previous().line;
-                let index = self.expression()?;
-
-                let mut end = None;
-                let mut step = None;
 
                 if self.match_token(&TokenType::TitikDua) {
+                    let mut end = None;
+                    let mut step = None;
+
                     if !self.check(&TokenType::SikuTutup) && !self.check(&TokenType::TitikDua) {
                         end = Some(Box::new(self.expression()?));
                     }
@@ -876,19 +1017,57 @@ impl Parser {
                     {
                         step = Some(Box::new(self.expression()?));
                     }
-                }
 
-                self.consume(
-                    &TokenType::SikuTutup,
-                    "Diharapkan ']' penutup pengindeksan!",
-                )?;
-                expr = Expr::Index {
-                    target: Box::new(expr),
-                    index: Box::new(index),
-                    end,
-                    step,
-                    line,
-                };
+                    self.consume(
+                        &TokenType::SikuTutup,
+                        "Diharapkan ']' penutup pengindeksan!",
+                    )?;
+                    expr = Expr::Slice {
+                        target: Box::new(expr),
+                        start: None,
+                        end,
+                        step,
+                        line,
+                    };
+                } else {
+                    let first = self.expression()?;
+
+                    if self.match_token(&TokenType::TitikDua) {
+                        let mut end = None;
+                        let mut step = None;
+
+                        if !self.check(&TokenType::SikuTutup) && !self.check(&TokenType::TitikDua) {
+                            end = Some(Box::new(self.expression()?));
+                        }
+                        if self.match_token(&TokenType::TitikDua)
+                            && !self.check(&TokenType::SikuTutup)
+                        {
+                            step = Some(Box::new(self.expression()?));
+                        }
+
+                        self.consume(
+                            &TokenType::SikuTutup,
+                            "Diharapkan ']' penutup pengindeksan!",
+                        )?;
+                        expr = Expr::Slice {
+                            target: Box::new(expr),
+                            start: Some(Box::new(first)),
+                            end,
+                            step,
+                            line,
+                        };
+                    } else {
+                        self.consume(
+                            &TokenType::SikuTutup,
+                            "Diharapkan ']' penutup pengindeksan!",
+                        )?;
+                        expr = Expr::Index {
+                            target: Box::new(expr),
+                            index: Box::new(first),
+                            line,
+                        };
+                    }
+                }
             } else if self.match_token(&TokenType::Titik) {
                 let line = self.previous().line;
                 let name = match self.advance().token_type {
@@ -1197,5 +1376,95 @@ mod tests {
     fn test_syntax_error_baris_dan_kode() {
         let err = parse("fungsi f( {").unwrap_err();
         assert!(err.to_string().contains("BAHAYA"));
+    }
+
+    #[test]
+    fn test_slicing_variasi() {
+        let cek_slice = |src: &str, has_start: bool, has_end: bool, has_step: bool| {
+            let stmts = parse(src).unwrap_or_else(|e| panic!("Gagal parse {}: {}", src, e));
+            let Statement::ExprStatement { expr, .. } = &stmts[0] else {
+                panic!("bukan expr: {}", src);
+            };
+            match expr {
+                Expr::Slice {
+                    start, end, step, ..
+                } => {
+                    assert_eq!(start.is_some(), has_start, "start mismatch for {}", src);
+                    assert_eq!(end.is_some(), has_end, "end mismatch for {}", src);
+                    assert_eq!(step.is_some(), has_step, "step mismatch for {}", src);
+                }
+                other => panic!("bukan Slice untuk {}: {:?}", src, other),
+            }
+        };
+
+        cek_slice("a[1:4]", true, true, false);
+        cek_slice("a[:4]", false, true, false);
+        cek_slice("a[1:]", true, false, false);
+        cek_slice("a[:]", false, false, false);
+        cek_slice("a[::2]", false, false, true);
+        cek_slice("a[::-1]", false, false, true);
+        cek_slice("a[1:5:2]", true, true, true);
+        cek_slice("a[::]", false, false, false);
+    }
+
+    #[test]
+    fn test_selective_import_dua_gaya() {
+        let s1 = parse("dari \"helper\" impor tambah, kali sebagai k").unwrap();
+        let Statement::ImportStatement {
+            module,
+            alias,
+            items,
+            ..
+        } = &s1[0]
+        else {
+            panic!("bukan ImportStatement");
+        };
+        assert_eq!(module, "helper");
+        assert!(alias.is_none());
+        let items = items.as_ref().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].name, "tambah");
+        assert_eq!(items[0].alias, None);
+        assert_eq!(items[1].name, "kali");
+        assert_eq!(items[1].alias.as_deref(), Some("k"));
+
+        let s2 = parse("impor tambah, kali sebagai k dari matra.model").unwrap();
+        let Statement::ImportStatement {
+            module: m2,
+            items: i2,
+            ..
+        } = &s2[0]
+        else {
+            panic!("bukan ImportStatement");
+        };
+        assert_eq!(m2, "matra.model");
+        let i2 = i2.as_ref().unwrap();
+        assert_eq!(i2.len(), 2);
+        assert_eq!(i2[1].alias.as_deref(), Some("k"));
+
+        let s3 = parse("impor matematika sebagai mtk").unwrap();
+        assert!(matches!(
+            &s3[0],
+            Statement::ImportStatement { module, alias: Some(a), items: None, .. }
+                if module == "matematika" && a == "mtk"
+        ));
+    }
+
+    #[test]
+    fn test_parameter_default_urutan_dan_duplikat() {
+        let ok = parse("fungsi f(a, b = 10, c = a + 1) { kembali a + b + c }").unwrap();
+        let Statement::FuncDecl { params, .. } = &ok[0] else {
+            panic!("bukan FuncDecl");
+        };
+        assert_eq!(params.len(), 3);
+        assert!(params[0].default.is_none());
+        assert!(params[1].default.is_some());
+        assert!(params[2].default.is_some());
+
+        let err_order = parse("fungsi g(a = 1, b) { kembali b }").unwrap_err();
+        assert!(err_order.to_string().contains("BAHAYA [SYNTAX]"));
+
+        let err_dup = parse("fungsi h(a, a) { kembali a }").unwrap_err();
+        assert!(err_dup.to_string().contains("BAHAYA [SYNTAX]"));
     }
 }

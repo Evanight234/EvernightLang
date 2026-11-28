@@ -68,11 +68,44 @@ impl Linter {
     // ---------------------------------------------------------------
 
     fn periksa_daftar(&mut self, stmt: &[Statement]) {
+        enum LinterImpor {
+            Modul {
+                modul: String,
+                alias: Option<String>,
+                line: usize,
+            },
+            Item {
+                modul: String,
+                binding: String,
+                line: usize,
+            },
+        }
+
         // Kumpulkan nama impor untuk cek pemakaian.
-        let mut impor: Vec<(String, usize)> = Vec::new();
+        let mut impor: Vec<LinterImpor> = Vec::new();
         for s in stmt {
-            if let Statement::ImportStatement { module, line, .. } = s {
-                impor.push((module.clone(), *line));
+            if let Statement::ImportStatement {
+                module,
+                alias,
+                items,
+                line,
+            } = s
+            {
+                if let Some(list) = items {
+                    for item in list {
+                        impor.push(LinterImpor::Item {
+                            modul: module.clone(),
+                            binding: item.alias.clone().unwrap_or_else(|| item.name.clone()),
+                            line: *line,
+                        });
+                    }
+                } else {
+                    impor.push(LinterImpor::Modul {
+                        modul: module.clone(),
+                        alias: alias.clone(),
+                        line: *line,
+                    });
+                }
             }
         }
 
@@ -82,22 +115,47 @@ impl Linter {
         }
 
         // `WKIMPOR`: impor yang tidak pernah direferensikan.
-        for (modul, line) in impor {
-            let akar = modul
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or(&modul)
-                .trim_end_matches(".eve")
-                .to_string();
-            let terpakai = dipakai
-                .iter()
-                .any(|n| n == &akar || n.starts_with(&format!("{}.", akar)));
-            if !terpakai {
-                self.lapor(
-                    "WKIMPOR",
+        for imp in impor {
+            match imp {
+                LinterImpor::Modul { modul, alias, line } => {
+                    let akar = alias.unwrap_or_else(|| {
+                        modul
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or(&modul)
+                            .trim_end_matches(".eve")
+                            .to_string()
+                    });
+                    let terpakai = dipakai
+                        .iter()
+                        .any(|n| n == &akar || n.starts_with(&format!("{}.", akar)));
+                    if !terpakai {
+                        self.lapor(
+                            "WKIMPOR",
+                            line,
+                            format!("Modul '{}' diimpor tetapi tidak dipakai", akar),
+                        );
+                    }
+                }
+                LinterImpor::Item {
+                    modul,
+                    binding,
                     line,
-                    format!("Modul '{}' diimpor tetapi tidak dipakai", akar),
-                );
+                } => {
+                    let terpakai = dipakai
+                        .iter()
+                        .any(|n| n == &binding || n.starts_with(&format!("{}.", binding)));
+                    if !terpakai {
+                        self.lapor(
+                            "WKIMPOR",
+                            line,
+                            format!(
+                                "Simbol '{}' dari modul '{}' diimpor tetapi tidak dipakai",
+                                binding, modul
+                            ),
+                        );
+                    }
+                }
             }
         }
     }
@@ -133,6 +191,9 @@ impl Linter {
                 }
                 for p in params {
                     self.cek_nama(&p.name, "parameter", *line);
+                    if let Some(d) = &p.default {
+                        self.periksa_expr(d, dipakai);
+                    }
                 }
                 let panjang = hitung_baris(body);
                 if panjang > MAKS_BARIS_FUNGSI {
@@ -330,20 +391,26 @@ impl Linter {
                     self.periksa_expr(a, dipakai);
                 }
             }
-            Expr::Index {
+            Expr::Index { target, index, .. } => {
+                self.periksa_expr(target, dipakai);
+                self.periksa_expr(index, dipakai);
+            }
+            Expr::Slice {
                 target,
-                index,
+                start,
                 end,
                 step,
                 ..
             } => {
                 self.periksa_expr(target, dipakai);
-                self.periksa_expr(index, dipakai);
+                if let Some(s) = start {
+                    self.periksa_expr(s, dipakai);
+                }
                 if let Some(e) = end {
                     self.periksa_expr(e, dipakai);
                 }
-                if let Some(s) = step {
-                    self.periksa_expr(s, dipakai);
+                if let Some(st) = step {
+                    self.periksa_expr(st, dipakai);
                 }
             }
             Expr::Property { target, name, .. } => {
@@ -375,6 +442,9 @@ impl Linter {
                 }
                 for p in params {
                     self.cek_nama(&p.name, "parameter", *line);
+                    if let Some(d) = &p.default {
+                        self.periksa_expr(d, dipakai);
+                    }
                 }
                 self.periksa_blok(body, dipakai);
             }
@@ -516,6 +586,22 @@ mod tests {
     #[test]
     fn impor_dipakai_lolos() {
         let h = lint("impor string\ncetak(string.besar(\"a\"))\n").unwrap();
+        assert!(!kode(&h, "WKIMPOR"), "{:?}", h.peringatan);
+    }
+
+    #[test]
+    fn deteksi_impor_selektif_tak_dipakai() {
+        let h =
+            lint("dari \"matematika\" impor akar, pangkat sebagai p\ncetak(akar(9))\n").unwrap();
+        assert!(kode(&h, "WKIMPOR"), "{:?}", h.peringatan);
+    }
+
+    #[test]
+    fn impor_selektif_dipakai_dengan_alias_lolos() {
+        let h = lint(
+            "impor akar sebagai ak, pangkat dari \"matematika\"\ncetak(ak(9) + pangkat(2, 3))\n",
+        )
+        .unwrap();
         assert!(!kode(&h, "WKIMPOR"), "{:?}", h.peringatan);
     }
 

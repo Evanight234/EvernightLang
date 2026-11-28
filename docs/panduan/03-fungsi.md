@@ -40,11 +40,13 @@ fungsi tambah(a, b) {
 fungsi sapa(nama, salam = "Halo") {
     kembali salam + ", " + nama + "!"
 }
+cetak(sapa("Budi"))                  # Halo, Budi!
+cetak(sapa("Ani", "Selamat malam"))  # Selamat malam, Ani!
 ```
 
-- Nilai awal parameter **didukung sintaksisnya** (`salam = "Halo"`).
-- **Catatan v0.1.0:** pemanggilan tetap wajib menyediakan **seluruh argumen** — `sapa("Budi")` akan error `BAHAYA [FUNGSI]: Fungsi 'sapa' butuh 2 argumen, diberikan 1`. Tulis `sapa("Budi", "Halo")`.
-- Jumlah argumen harus pas (lebih banyak pun error) — lihat `BAHAYA [FUNGSI]`.
+- Nilai bawaan (*default parameter*) dievaluasi penuh di akhir daftar parameter: argumen opsional boleh dilewati (`sapa("Budi")`), ekspresi default dievaluasi **ulang setiap kali fungsi dipanggil** (aman memakai `[]` atau memanggil parameter sebelumnya), dan argumen `kosong` yang dikirim eksplisit tetap dipertahankan.
+- Parameter wajib tidak boleh diletakkan setelah parameter default (`BAHAYA [SYNTAX]`), begitu juga nama parameter duplikat.
+- Jumlah argumen di luar rentang arity minimum–maksimum → `BAHAYA [FUNGSI]`.
 
 ## Rekursi
 
@@ -73,23 +75,25 @@ Fungsi tingkat tinggi yang tersedia: `peta`, `saring`, `lipat`, `setiap` (lihat 
 ## Fungsi bersarang (closure)
 
 ```eve
-variabel pengali = 3
-fungsi buat_kali() {
-    kembali fungsi(x) {
-        kembali x * pengali
+fungsi buat_penghitung(awal = 0) {
+    variabel hitungan = awal
+    kembali fungsi(langkah = 1) {
+        hitungan += langkah
+        kembali hitungan
     }
 }
-cetak(buat_kali()(7))   # 21
+variabel hitung = buat_penghitung(10)
+cetak(hitung(), ", ", hitung(5))   # 11, 16
 ```
 
-Fungsi di dalam fungsi bisa membaca **variabel global**. Pada v0.1.0 penangkapan variabel *lokal* milik fungsi luar (parameter/variabel di dalam badan) **belum didukung** — jangan mengandalkannya dulu.
+Sejak **v0.3.0**, EvernightLanguage mendukung **closure leksikal sejati**: fungsi dalam maupun lambda dapat menangkap dan mengubah variabel lokal (*upvalue*) milik fungsi pembungkus bertingkat, berbagi state mutable antar-closure, mendukung rekursi fungsi bersarang bernama, serta mengikat variabel loop `untuk` secara terpisah **per iterasi**.
 
 ## Contoh program lengkap
 
 Simpan sebagai `fungsi.eve`, lalu jalankan: `evernight fungsi.eve`
 
 ```eve
-# 03 - Fungsi, parameter, dan fungsi sebagai nilai
+# 03 - Fungsi, parameter default, dan closure
 
 # Fungsi bernama dengan deklarasi 'fungsi'
 fungsi tambah(a, b) {
@@ -97,12 +101,11 @@ fungsi tambah(a, b) {
 }
 cetak("tambah(4, 6) = ", tambah(4, 6))
 
-# Deklarasi parameter dengan nilai awal (sintaksis didukung).
-# Catatan v0.1.0: pemanggilan tetap wajib menyediakan SEMUA argumen.
+# Parameter default: argumen opsional dievaluasi ulang tiap pemanggilan
 fungsi sapa(nama, salam = "Halo") {
     kembali salam + ", " + nama + "!"
 }
-cetak(sapa("Budi", "Halo"))
+cetak(sapa("Budi"))
 cetak(sapa("Ani", "Selamat malam"))
 
 # Rekursi
@@ -131,14 +134,16 @@ fungsi sapa_langsung(nama) {
 variabel hasil_kosong = sapa_langsung("Dunia")
 cetak("Hasil fungsi tanpa kembali: ", hasil_kosong)
 
-# Fungsi bersarang dapat membaca variabel GLOBAL
-variabel pengali = 3
-fungsi buat_kali() {
-    kembali fungsi(x) {
-        kembali x * pengali
+# Closure sejati: menangkap & mengingat variabel lokal fungsi pembungkus
+fungsi buat_penghitung(awal = 0) {
+    variabel hitungan = awal
+    kembali fungsi(langkah = 1) {
+        hitungan += langkah
+        kembali hitungan
     }
 }
-cetak("fungsi bersarang: ", buat_kali()(7))
+variabel hitung = buat_penghitung(10)
+cetak("closure: ", hitung(), ", ", hitung(5), ", ", hitung())
 ```
 
 Output:
@@ -154,13 +159,13 @@ saring: [2, 4]
 lipat: 10
 Langsung: Dunia
 Hasil fungsi tanpa kembali: kosong
-fungsi bersarang: 21
+closure: 11, 16, 17
 ```
 
 ## Kesalahan umum
 
-- **Jumlah argumen tidak pas** → `BAHAYA [FUNGSI]: Fungsi 'x' butuh 2 argumen, diberikan 1`.
+- **Jumlah argumen tidak pas** → `BAHAYA [FUNGSI]: Fungsi 'x' butuh ... argumen, diberikan ...`.
 - **Memanggil yang bukan fungsi** (misal `variabel x = 10` lalu `x()`) → `BAHAYA [FUNGSI]: '10' bukan fungsi`.
+- **Parameter wajib setelah default / duplikat** → `BAHAYA [SYNTAX]` saat kompilasi.
 - **Lupa `kembali`** → fungsi mengembalikan `kosong`, bukan error. Ini sering bikin hasil "kosong".
-- **Membaca variabel lokal fungsi lain dari dalam lambda** → `BAHAYA [VARIABLE] ... tidak didefinisikan`. Pakai variabel global untuk v0.1.0.
 - **Fungsi kosong** `fungsi f() { }` → `PERINGATAN [WKFUNG]`.

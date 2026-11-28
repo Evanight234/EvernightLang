@@ -12,9 +12,10 @@ fungsi utama() {
 }
 ```
 
-**Versi Aktif: v0.2.0**
+**Versi Aktif: v0.3.0**
 
-- **Ekosistem**: Compiler bytecode + VM (murni Rust, zero external dependencies).
+- **Ekosistem**: Compiler bytecode v2 (59 opcode) + VM + isolasi modul `GlobalEnv` (murni Rust, zero external dependencies).
+- **Inti Bahasa (Paket A)**: Slicing `a[awal:akhir:langkah]`, parameter default per pemanggilan, *shallow immutability* konstanta `tetap`, impor selektif dua gaya + alias `sebagai`, logika *short-circuit* boolean murni, dan *closure* leksikal sejati (capture per iterasi loop `untuk`).
 - **Pustaka Data Science & ML**: Pustaka `Matra` (`matra.larik`, `matra.tabel`, `matra.grafik`, `matra.model`, `matra.syaraf`, `matra.pelatih`).
 - **Web Notebook**: **March** (`evernight march`) interaktif dengan format `.emlbn` dan antarmuka web modern Colab Dark Mode.
 - **Tooling**: REPL interaktif, Language Server (`evernight-lsp`), linter, formatter, package manager, GUI installer, ekstensi VS Code.

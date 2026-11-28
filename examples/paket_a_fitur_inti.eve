@@ -1,0 +1,64 @@
+dari "matematika" impor akar sebagai ak, pangkat
+impor besar dari "string"
+
+# A3: Konstanta tetap (shallow immutability & shadowing blok dalam)
+tetap versi_contoh = "Paket A"
+tetap angka_dasar = [1, 2, 3, 4, 5, 6]
+tambah(angka_dasar, 7)
+
+jika benar {
+    tetap versi_contoh = "Blok Dalam"
+    cetak("Shadow tetap: ", versi_contoh)
+}
+cetak("Tetap luar: ", versi_contoh)
+
+# A5: Short-circuit boolean murni (aman dari pembagian dengan nol)
+variabel penyebut = 0
+tetap aman_dan = salah dan(1 / penyebut == 1)
+tetap aman_atau = benar atau(1 / penyebut == 1)
+cetak("Short-circuit: ", aman_dan, ", ", aman_atau)
+
+# A1: Slicing daftar & teks (UTF-8 aman + langkah negatif)
+cetak("Iris daftar [1:4]: ", angka_dasar[1:4])
+cetak("Iris terbalik [::-1]: ", angka_dasar[::-1])
+tetap teks_demo = "Evernight✨"
+cetak("Iris teks [:9]: ", teks_demo[:9])
+cetak("Iris langkah [::2]: ", teks_demo[::2])
+
+# A2: Parameter default & mempertahankan kosong eksplisit
+fungsi sapa(nama, awalan = "Halo", tanda = "!") {
+    jika awalan == kosong {
+        kembali besar(nama) + tanda
+    }
+    kembali awalan + ", " + nama + tanda
+}
+
+cetak(sapa("Nusantara"))
+cetak(sapa("Dunia", "Selamat datang"))
+cetak(sapa("evernight", kosong, "."))
+
+# A6: Closure leksikal sejati & capture per-iterasi untuk
+fungsi buat_penghitung(awal = 0) {
+    variabel hitungan = awal
+    kembali fungsi(langkah = 1) {
+        hitungan += langkah
+        kembali hitungan
+    }
+}
+
+variabel hitung = buat_penghitung()
+cetak("Counter: ", hitung(), ", ", hitung(2), ", ", hitung())
+
+variabel fungsi_loop = []
+untuk i dari 1 sampai 3 {
+    tambah(fungsi_loop, fungsi() {
+        kembali i * 2
+    })
+}
+cetak("Per-iterasi untuk: ", fungsi_loop[0](), ", ", fungsi_loop[1](), ", ", fungsi_loop[2]())
+
+variabel hasil_peta = peta([1, 2, 3], fungsi(x, faktor = 2) {
+    kembali x * faktor
+})
+cetak("HOF default: ", hasil_peta)
+cetak("Impor selektif: ", ak(9), ", ", pangkat(2, 3))

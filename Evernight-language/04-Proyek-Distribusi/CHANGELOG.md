@@ -59,6 +59,19 @@
 - **Master SVG logo** belum tersedia (sumber raster saja).
 - **Installer belum diuji di komputer bersih** (7E).
 
+## [0.3.0] - 2026-11-23
+
+### Ditambahkan
+- **Paket A — Pelengkap Inti Bahasa (`A1`–`A6`) & Bytecode v2**:
+  - **A1 Slicing**: dukungan `a[awal:akhir:langkah]` (batas opsional, langkah negatif) untuk `Daftar`, `Teks` UTF-8, dan `Larik` 1D/2D (`OpCode::AmbilIris` `0x76`) serta format `:` slicing di `evernight_fmt`.
+  - **A2 Parameter Default**: dukungan nilai bawaan parameter `fungsi f(a, b = expr)` dievaluasi per pemanggilan melalui `default_offsets`, mempertahankan argumen `kosong` eksplisit, terhubung ke HOF (`peta`/`saring`/`lipat`/`setiap`) dan LSP `documentSymbol`.
+  - **A3 Immutability Dangkal `tetap`**: penegakan larangan ubah (`=`, `+=`, `-=`, `*=`, `/=`) & re-deklarasi konstanta `tetap` di lokal, upvalue, global, dan antar-sel `run_incremental` (`OpCode::DeklarasiKonstantaGlobal` `0x16`).
+  - **A4 Impor Selektif + Isolasi Modul**: dua sintaksis `dari "modul" impor ...` dan `impor ... dari "modul"` dengan alias `sebagai` untuk berkas `.eve`, `matra`/`matra.*`, dan 7 modul stdlib, lengkap dengan isolasi namespace `GlobalEnvRef` per modul & aturan lint `WKIMPOR`.
+  - **A5 Short-Circuit Boolean Murni**: evaluasi malas sisi kanan `dan`/`atau` dengan hasil konsisten `Value::Bolean` plus perbaikan `resolve_local` (`.rposition`).
+  - **A6 Closure Leksikal Sejati**: `ClosureObj`, open/closed upvalue (`0x17..0x19`, `0x62`), multi-level capture, state mutable bersama, rekursi bersarang bernama, capture per-iterasi loop `untuk`, dan penutupan upvalue pada blok/`berhenti`/`lanjut`/`kembali`/`tangkap`/`Henti`.
+  - **Bytecode v2 & Disassembler**: `BYTECODE_VERSION = 2` (59 opcode) + disassembly rekursif `Value::Proto`/`Value::Fungsi` dan perbaikan ukuran operand di `printer.rs`.
+  - **Contoh, Suite Uji & Artefak Setup `v0.3.0`**: `examples/paket_a_fitur_inti.eve`, 33 test integrasi di `crates/evernight_vm/tests/test_paket_a_bahasa_inti.rs`, installer GUI `EvernightLanguage-0.3.0-Setup.exe` (10,94 MB), paket `evernight-0.3.0-windows-x64.zip` (7,62 MB), dan `evernight-language-0.3.0.vsix` (1,27 MB).
+
 ## [0.2.0] - 2026-10-30
 
 ### Ditambahkan

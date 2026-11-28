@@ -3,7 +3,7 @@
 > Spesifikasi tipe data `daftar` (list) untuk EvernightLanguage.
 > Semantik mengadopsi Python 1:1 dengan keyword & nama method Bahasa Indonesia.
 >
-> **Implementasi (2026-09-10):** method syntax `a.tambah(x)` **belum didukung** — gunakan fungsi global modul `daftar` (`tambah(a, x)`, `sisip(a, i, x)`, `hapus(a, nil)`, dst; impl & tabel lengkap di `STDLIB.md §C`). Statement `hapus a[i]` menghapus elemen per indeks (wrap negatif, out-of-range `BAHAYA [INDEX]`). Slicing `a[awal:akhir]`, `a * n`, `nilai dalam a`, dan method `ambil`/`bersihkan` juga masih ditunda (baris tabel di bawah = target desain).
+> **Implementasi (2026-11-23):** slicing `a[awal:akhir:langkah]` **sudah didukung** (Paket A1) untuk `daftar`, `teks` (UTF-8), dan `larik` (1D/2D). Method syntax `a.tambah(x)` **belum didukung** — gunakan fungsi global modul `daftar` (`tambah(a, x)`, `sisip(a, i, x)`, `hapus(a, nil)`, dst; impl & tabel lengkap di `STDLIB.md §C`). Statement `hapus a[i]` menghapus elemen per indeks (wrap negatif, out-of-range `BAHAYA [INDEX]`). `a * n`, `nilai dalam a`, dan method `ambil`/`bersihkan` masih ditunda (baris tabel di bawah = target desain).
 
 ## 1. Keputusan yang Sudah Ada
 

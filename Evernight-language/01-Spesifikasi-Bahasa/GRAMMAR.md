@@ -130,12 +130,15 @@ AssertStatement   ::= "pastikan" "(" Expression ("," Expression)? ")"
 
 ### 2.12 Sistem Modul
 ```
-ImportStatement ::= "impor" Identifier ("sebagai" Identifier)?
-                 | "impor" ImportList "dari" (String | Identifier)
+ImportStatement ::= "impor" ModuleSpec ("sebagai" Identifier)?
+                  | "impor" ImportItemList "dari" ModuleSpec
+                  | "dari" ModuleSpec "impor" ImportItemList
 
-ImportList      ::= Identifier ("," Identifier)*
+ImportItemList  ::= ImportItem ("," ImportItem)*
+ImportItem      ::= Identifier ("sebagai" Identifier)?
+ModuleSpec      ::= String | Identifier (("." | "/") Identifier)*
 ```
-> **Implementasi v1 (2026-09-10):** hanya bentuk `impor "path/modul" [sebagai alias]` yang didukung untuk berkas `.eve` lintas berkas (nama modul boleh identifier atau string). Bentuk `impor ImportList dari ...` **belum diimplementasikan** (ditunda). Modul standar (`impor matematika`, dll.) tetap no-op.
+> **Implementasi v2 (2026-11-23, Paket A4):** impor modul penuh `impor "path/modul" [sebagai alias]` maupun impor selektif dua gaya (`dari "modul" impor a [sebagai x], b` dan `impor a [sebagai x], b dari "modul"`) sudah didukung penuh untuk berkas `.eve` lintas berkas (dengan isolasi namespace modul), modul `matra` / `matra.*`, dan 7 modul stdlib.
 
 ### 2.13 Pernyataan Ekspresi
 ```
@@ -187,7 +190,8 @@ Unary            ::= ("-" | "bukan" | "!") Unary
                    | Postfix
 
 Postfix          ::= Primary ( "(" ArgumentList? ")"
-                             | "[" Expression (":" Expression? (":" Expression?)?)? "]"
+                             | "[" Expression? ":" Expression? (":" Expression?)? "]"
+                             | "[" Expression "]"
                              | "." Identifier )*
 
 Primary          ::= Number
