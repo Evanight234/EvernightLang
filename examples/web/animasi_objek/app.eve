@@ -1,0 +1,164 @@
+# Demo 3: Studio Kanvas 2D Interaktif 60 FPS (`kanvas` + `animasi` + `dom` + `gaya`)
+# Jalankan: evernight web dev examples/web/animasi_objek
+
+impor "kanvas"
+impor "animasi"
+impor "dom"
+impor "gaya"
+
+tetap lebar_kanvas = angka("640")
+tetap tinggi_kanvas = angka("380")
+tetap kapal_x_awal = angka("140")
+tetap kapal_y_awal = angka("190")
+tetap kapal_w = angka("40")
+tetap kapal_h = angka("24")
+tetap bintang_x = angka("460")
+tetap bintang_y = angka("190")
+tetap bintang_r = angka("24")
+tetap offset_bulan = angka("46")
+tetap putar_penuh = angka("360")
+tetap langkah_putar = angka("45")
+tetap langkah_maju = angka("55")
+tetap laju_kapal = angka("160")
+tetap elastik_pantul = 0.85
+tetap kekakuan_pegas = angka("160")
+tetap redaman_pegas = angka("18")
+tetap jml_partikel = angka("18")
+tetap durasi_guncang = 0.25
+tetap kuat_guncang = 6
+
+fungsi pasang_gaya_studio() {
+    gaya.reset()
+    gaya.aturan("body", {
+        "latar": "#090D16",
+        "warna": "#E2E8F0",
+        "huruf": "system-ui, sans-serif",
+        "bantalan": "24px",
+    })
+    gaya.kelas("panel-studio", {
+        "lebar_maks": "640px",
+        "margin": "0 auto",
+        "tampilan": "fleks",
+        "arah_fleks": "kolom",
+        "celah": "12px",
+    })
+    gaya.kelas("tombol-studio", {
+        "latar": "#6D28D9",
+        "warna": "#FFFFFF",
+        "garis_tepi": "none",
+        "bantalan": "10px",
+        "radius_sudut": "10px",
+        "tebal_huruf": "600",
+        "kursor": "tunjuk",
+        "saat_sorot": { "opasitas": 0.9 },
+    })
+}
+
+fungsi format_hud(kapal, ledakan_sig, skor_sig) {
+    variabel kx = pembulatan(kapal.x)
+    variabel ky = pembulatan(kapal.y)
+    variabel ks = pembulatan(kapal.sudut)
+    kembali f"Posisi=({kx}, {ky}) | Sudut={ks} | Ledakan={ledakan_sig.ambil()} | Skor={skor_sig.ambil()}"
+}
+
+fungsi pasang_kontrol_studio(panggung, kapal, satelit, hud_ctx) {
+    variabel ledakan_sig = hud_ctx.ledakan
+    variabel skor_sig = hud_ctx.skor
+    variabel status_sig = hud_ctx.status
+
+    variabel btn_putar = dom.buat("button", {
+        "id": "btn-putar-maju",
+        "kelas": "tombol-studio",
+        "saat_klik": fungsi() {
+            kapal.putar(langkah_putar).gerak_maju(langkah_maju)
+            kapal.pantul_tepi(lebar_kanvas, tinggi_kanvas, elastik_pantul)
+            status_sig.atur(format_hud(kapal, ledakan_sig, skor_sig))
+        },
+    }, "Putar & Maju")
+
+    variabel btn_pegas = dom.buat("button", {
+        "id": "btn-pegas",
+        "kelas": "tombol-studio",
+        "saat_klik": fungsi() {
+            kapal.hadapkan_ke(satelit)
+            animasi.pegas(kapal, { "x": satelit.x - offset_bulan, "y": satelit.y }, {
+                "kekakuan": kekakuan_pegas,
+                "redaman": redaman_pegas,
+            })
+            skor_sig.ubah(fungsi(v) { kembali v + 1 })
+            status_sig.atur(format_hud(kapal, ledakan_sig, skor_sig))
+        },
+    }, "Animasi Pegas ke Bintang")
+
+    variabel btn_ledakan = dom.buat("button", {
+        "id": "btn-ledakan",
+        "kelas": "tombol-studio",
+        "saat_klik": fungsi() {
+            panggung.ledakan(kapal.x, kapal.y, { "jumlah": jml_partikel, "warna": "#F59E0B" })
+            panggung.kamera.guncang(kuat_guncang, durasi_guncang)
+            ledakan_sig.ubah(fungsi(v) { kembali v + 1 })
+            status_sig.atur(format_hud(kapal, ledakan_sig, skor_sig))
+        },
+    }, "Ledakan Partikel")
+
+    kembali dom.buat("div", { "gaya": { "tampilan": "fleks", "celah": "12px", "bungkus_fleks": "bungkus" } },
+    btn_putar, btn_pegas, btn_ledakan
+    )
+}
+
+fungsi siapkan_objek_panggung(panggung) {
+    variabel kapal = kanvas.persegi({
+        "x": kapal_x_awal,
+        "y": kapal_y_awal,
+        "lebar": kapal_w,
+        "tinggi": kapal_h,
+        "warna": "#38BDF8",
+    })
+    variabel satelit = kanvas.grup({ "x": bintang_x, "y": bintang_y })
+    variabel bintang = kanvas.bintang({ "x": 0, "y": 0, "sisi": 5, "radius": bintang_r, "warna": "#F59E0B" })
+    variabel bulan = kanvas.lingkaran({ "x": offset_bulan, "y": 0, "radius": 8, "warna": "#A78BFA" })
+    satelit.tambah(bintang, bulan)
+    panggung.tambah(satelit, kapal)
+    animasi.tween(satelit, { "sudut": putar_penuh }, 4.0, { "ulang": "selamanya" })
+    kembali { "kapal": kapal, "satelit": satelit }
+}
+
+fungsi mulai_studio() {
+    pasang_gaya_studio()
+    variabel panggung = kanvas.buat({
+        "kanvas": "#kanvas-studio",
+        "lebar": lebar_kanvas,
+        "tinggi": tinggi_kanvas,
+        "latar": "#0B1020",
+    })
+    variabel aktor = siapkan_objek_panggung(panggung)
+    variabel ledakan_sig = dom.sinyal(0)
+    variabel skor_sig = dom.sinyal(0)
+    variabel status_sig = dom.sinyal(format_hud(aktor.kapal, ledakan_sig, skor_sig))
+    variabel hud_ctx = { "ledakan": ledakan_sig, "skor": skor_sig, "status": status_sig }
+    variabel tombol_bar = pasang_kontrol_studio(panggung, aktor.kapal, aktor.satelit, hud_ctx)
+
+    variabel akar = dom.pilih("#akar")
+    akar.kelas("panel-studio")
+    akar.sisip_awal(
+    dom.buat("h1", "Studio Animasi 2D Kanvas + EvernightLanguage"),
+    dom.buat("p", { "id": "hud-status" }, status_sig),
+    tombol_bar
+    )
+
+    panggung.saat_klik(fungsi(mx, my) {
+        aktor.kapal.hadapkan_ke(mx, my)
+        panggung.ledakan(mx, my, { "jumlah": jml_partikel, "warna": "#34D399" })
+        ledakan_sig.ubah(fungsi(v) { kembali v + 1 })
+        status_sig.atur(format_hud(aktor.kapal, ledakan_sig, skor_sig))
+    })
+
+    panggung.jalan(fungsi(dt) {
+        jika panggung.tombol_ditekan("panah_kiri") { aktor.kapal.putar(-laju_kapal * dt) }
+        jika panggung.tombol_ditekan("panah_kanan") { aktor.kapal.putar(laju_kapal * dt) }
+        jika panggung.tombol_ditekan("panah_atas") { aktor.kapal.gerak_maju(laju_kapal * dt) }
+        aktor.kapal.pantul_tepi(lebar_kanvas, tinggi_kanvas, elastik_pantul)
+    })
+}
+
+mulai_studio()

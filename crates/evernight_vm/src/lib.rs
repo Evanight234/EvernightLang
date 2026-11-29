@@ -1,10 +1,13 @@
 #![allow(clippy::all)]
 
 pub mod bytecode;
+pub mod coll_methods;
 pub mod compiler;
+pub mod json_mod;
 pub mod matra;
 pub mod value;
 pub mod vm;
+pub mod web;
 
 pub use bytecode::{Chunk, OpCode};
 pub use compiler::Compiler;

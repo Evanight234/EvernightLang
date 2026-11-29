@@ -95,7 +95,7 @@ Operasi konversi matematika yang tidak sah menghasilkan error fatal langsung (st
 | `VARIABLE` | Variabel tidak terdefinisi | `cetak(nilai_rahasia)` | `BAHAYA [VARIABLE]: Baris 4 - Variabel 'nilai_rahasia' belum dideklarasikan!` |
 | `VARIABLE` | Penugasan variabel `tetap` | `tetap PI = 3.14; PI = 3.15` | `BAHAYA [VARIABLE]: Baris 2 - Tidak dapat mengubah nilai konstanta 'tetap' PI!` |
 
-### G. Kesalahan Runtime & Sistem (`RUNTIME`, `MATH`, `JUMLAH`, `ASSERT`, `FILE`, `ENV`, `WAKTU`, `STACK`, `MEMORY`)
+### G. Kesalahan Runtime & Sistem (`RUNTIME`, `MATH`, `JUMLAH`, `ASSERT`, `FILE`, `SECURITY`, `ENV`, `WAKTU`, `JSON`, `WEB`, `STACK`, `MEMORY`)
 | Kode | Kasus Kesalahan | Contoh Pemicu | Contoh Pesan |
 |------|-----------------|---------------|--------------|
 | `RUNTIME` | Program melewati batas bytecode | Error internal VM | `BAHAYA [RUNTIME]: Baris 0 - Program melewati batas bytecode` |
@@ -106,15 +106,18 @@ Operasi konversi matematika yang tidak sah menghasilkan error fatal langsung (st
 | `JUMLAH` | Faktorial bilangan negatif/fraksi | `faktorial(-1)` | `BAHAYA [JUMLAH]: Baris 1 - Faktorial hanya untuk bilangan bulat tak-negatif` |
 | `JUMLAH` | Faktorial melebihi batas | `faktorial(171)` | `BAHAYA [JUMLAH]: Baris 1 - Faktorial melebihi batas angka (maksimal 170)` |
 | `JUMLAH` | Rata-rata daftar kosong | `rata_rata([])` | `BAHAYA [JUMLAH]: Baris 1 - rata_rata dari daftar kosong tidak terdefinisi` |
-| `ASSERT` | Pernyataan `pastikan` gagal | `pastikan 1 == 2` | `BAHAYA [ASSERT]: Baris 1 - Pernyataan tidak benar!` |
+| `ASSERT` | Pernyataan `pastikan` gagal | `pastikan(1 == 2)` | `BAHAYA [ASSERT]: Baris 1 - Pernyataan tidak benar!` |
 | `FILE` | Berkas tidak ditemukan | `impor modul_hilang` | `BAHAYA [FILE]: Baris 1 - Berkas 'modul_hilang.eve' tidak ditemukan!` |
 | `FILE` | Siklus impor terdeteksi | `a.eve` impor `b.eve`, `b.eve` impor `a.eve` | `BAHAYA [FILE]: Baris 1 - Siklus impor terdeteksi saat memuat 'a'!` |
 | `FILE` | Izin akses ditolak | Membaca berkas tanpa izin | `BAHAYA [FILE]: Baris 3 - Akses ke berkas ditolak (Permission Denied)!` |
 | `FILE` | Baca/tulis berkas gagal | `baca_file("data.txt")` (tak ada) | `BAHAYA [FILE]: Baris 5 - Gagal membaca berkas 'data.txt': No such file or directory (os error 2)!` |
+| `SECURITY` | Pelanggaran sandbox path program | `baca_file("../rahasia.txt")` atau `web.berkas("../luar.txt")` | `BAHAYA [SECURITY]: Baris 1 - Akses path di luar direktori program ditolak!` |
 | `ENV` | Variabel lingkungan tidak ada | `env("DB_HOST")` tanpa bawaan | `BAHAYA [ENV]: Baris 2 - Variabel lingkungan 'DB_HOST' tidak ditemukan!` |
 | `WAKTU` | Fungsi waktu menerima nilai tidak valid | `tunda(-1)` | `BAHAYA [WAKTU]: Baris 4 - tunda tidak menerima nilai negatif!` |
+| `JSON` | JSON tidak valid atau nilai tak dapat diserialisasi | `json.urai("{rusak")` | `BAHAYA [JSON]: Baris 1 - Gagal mengurai JSON ...` |
+| `WEB` | Kesalahan protokol/server/klien web, injeksi header/cookie CRLF, status/port tak valid, tag template SSR cacat, atau skema `https://` pada klien HTTP polos | `web.ambil_url("https://contoh.id")` / `res.kepala("X", "a\r\nb")` | `BAHAYA [WEB]: Baris 1 - Protokol 'https://' belum didukung pada klien HTTP bawaan nol-dependensi...` |
 | `STACK` | Kedalaman rekursi melampaui batas *(direncanakan — belum di-raise)* | Rekursi tak hingga | `BAHAYA [STACK]: Batas kedalaman rekursi tercapai (Stack Overflow)!` |
-| `MEMORY` | Alokasi memori gagal *(direncanakan — belum di-raise)* | Alokasi daftar melebihi batas | `BAHAYA [MEMORY]: Kehabisan memori (Out of Memory)!` |
+| `MEMORY` | Alokasi koleksi / pengulangan melebihi batas memori | `"a" * 20000000` | `BAHAYA [MEMORY]: Panjang pengulangan teks melebihi batas memori` |
 
 ---
 

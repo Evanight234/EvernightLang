@@ -1,0 +1,83 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "scopeName": "evernight.html.injection",
+  "injectionSelector": "L:text.html.basic -comment -string",
+  "patterns": [
+    { "include": "#evernight-script-tag" },
+    { "include": "#evernight-style-tag" }
+  ],
+  "repository": {
+    "tag-attributes": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.html",
+          "match": "\\b[a-zA-Z_][a-zA-Z0-9:-]*(?=\\s*=)"
+        },
+        {
+          "name": "string.quoted.double.html",
+          "begin": "\"",
+          "end": "\""
+        },
+        {
+          "name": "string.quoted.single.html",
+          "begin": "'",
+          "end": "'"
+        }
+      ]
+    },
+    "evernight-script-tag": {
+      "begin": "(?i)(<)(script)(?=\\s[^>]*\\btype\\s*=\\s*(?:\"text/evernight\"|'text/evernight'))",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.script.html" }
+      },
+      "end": "(?i)(</)(script)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.script.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "patterns": [
+        {
+          "begin": ">",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.tag.end.html" }
+          },
+          "end": "(?i)(?=</script\\s*>)",
+          "contentName": "meta.embedded.block.evernight",
+          "patterns": [
+            { "include": "source.eve" }
+          ]
+        },
+        { "include": "#tag-attributes" }
+      ]
+    },
+    "evernight-style-tag": {
+      "begin": "(?i)(<)(style)(?=\\s[^>]*\\btype\\s*=\\s*(?:\"text/evernight\"|'text/evernight'))",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.style.html" }
+      },
+      "end": "(?i)(</)(style)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html" },
+        "2": { "name": "entity.name.tag.style.html" },
+        "3": { "name": "punctuation.definition.tag.end.html" }
+      },
+      "patterns": [
+        {
+          "begin": ">",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.tag.end.html" }
+          },
+          "end": "(?i)(?=</style\\s*>)",
+          "contentName": "meta.embedded.block.evernight",
+          "patterns": [
+            { "include": "source.eve" }
+          ]
+        },
+        { "include": "#tag-attributes" }
+      ]
+    }
+  }
+}

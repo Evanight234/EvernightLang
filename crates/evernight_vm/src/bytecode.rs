@@ -1,9 +1,10 @@
 use crate::value::Value;
 
 /// Versi bytecode — naikkan bila opcode/encoding berubah.
-/// v2 (Paket A): tambah 0x16..0x19 (`tetap` & upvalue), `0x62` (`BuatClosure`), `0x76` (`AmbilIris`);
-/// seluruh 53 opcode v1 tetap kompatibel.
-pub const BYTECODE_VERSION: u32 = 2;
+/// v3 (Paket B): tambah `KeTeks`, `GabungTeks`, `LompatJikaBukanKosong`, `LompatJikaKosong`,
+/// `PanggilSebar`, `AmbilIndeksAtauKosong`, `CekDaftarMinimal`, `SebarDaftar`,
+/// `KamusSisa`, `SebarKamus`; seluruh 59 opcode v2 tetap kompatibel.
+pub const BYTECODE_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -14,6 +15,8 @@ pub enum OpCode {
     // Stack manipulation
     Pop = 0x01,
     Dup = 0x02,
+    KeTeks = 0x03,
+    GabungTeks = 0x04, // operand: jumlah bagian (u16)
 
     // Variabel lokal (slot index u16)
     AmbilLokal = 0x10,
@@ -53,15 +56,18 @@ pub enum OpCode {
     Bukan = 0x42,
 
     // Kontrol alur - Lompatan
-    Lompat = 0x50,          // operand: offset relatif (i16)
-    LompatJikaSalah = 0x51, // operand: offset relatif (i16)
-    LompatJikaBenar = 0x52, // operand: offset relatif (i16)
-    Loop = 0x53,            // operand: offset loop (i16)
+    Lompat = 0x50,                // operand: offset relatif (i16)
+    LompatJikaSalah = 0x51,       // operand: offset relatif (i16)
+    LompatJikaBenar = 0x52,       // operand: offset relatif (i16)
+    Loop = 0x53,                  // operand: offset loop (i16)
+    LompatJikaBukanKosong = 0x54, // operand: offset relatif (i16) — ??
+    LompatJikaKosong = 0x55,      // operand: offset relatif (i16) — ?.
 
     // Fungsi
     Panggil = 0x60, // operand: jumlah argumen (u8)
     Kembali = 0x61,
     BuatClosure = 0x62, // operand: index proto di konstanta (u16)
+    PanggilSebar = 0x63,
 
     // Daftar / Array
     BuatDaftar = 0x70, // operand: jumlah elemen (u16)
@@ -71,12 +77,17 @@ pub enum OpCode {
     TambahDaftar = 0x74, // method .tambah()
     HapusIndeks = 0x75,  // hapus a[i]
     AmbilIris = 0x76,    // slicing a[awal:akhir:langkah]
+    AmbilIndeksAtauKosong = 0x77,
+    CekDaftarMinimal = 0x78, // operand: panjang minimal (u16)
+    SebarDaftar = 0x79,
 
     // Kamus / Dictionary
     BuatKamus = 0x80, // operand: jumlah pasangan (u16)
     AmbilKunci = 0x81,
     SimpanKunci = 0x82,
     HapusKunci = 0x83, // hapus k["x"] / hapus k.nama
+    KamusSisa = 0x84,  // operand: jumlah kunci dikecualikan (u16)
+    SebarKamus = 0x85,
 
     // Builtin functions
     Cetak = 0x90,     // operand: jumlah argumen (u8)
@@ -103,6 +114,8 @@ impl OpCode {
             0x00 => Some(OpCode::Konstanta),
             0x01 => Some(OpCode::Pop),
             0x02 => Some(OpCode::Dup),
+            0x03 => Some(OpCode::KeTeks),
+            0x04 => Some(OpCode::GabungTeks),
             0x10 => Some(OpCode::AmbilLokal),
             0x11 => Some(OpCode::SimpanLokal),
             0x12 => Some(OpCode::AmbilGlobal),
@@ -134,9 +147,12 @@ impl OpCode {
             0x51 => Some(OpCode::LompatJikaSalah),
             0x52 => Some(OpCode::LompatJikaBenar),
             0x53 => Some(OpCode::Loop),
+            0x54 => Some(OpCode::LompatJikaBukanKosong),
+            0x55 => Some(OpCode::LompatJikaKosong),
             0x60 => Some(OpCode::Panggil),
             0x61 => Some(OpCode::Kembali),
             0x62 => Some(OpCode::BuatClosure),
+            0x63 => Some(OpCode::PanggilSebar),
             0x70 => Some(OpCode::BuatDaftar),
             0x71 => Some(OpCode::AmbilIndeks),
             0x72 => Some(OpCode::SimpanIndeks),
@@ -144,10 +160,15 @@ impl OpCode {
             0x74 => Some(OpCode::TambahDaftar),
             0x75 => Some(OpCode::HapusIndeks),
             0x76 => Some(OpCode::AmbilIris),
+            0x77 => Some(OpCode::AmbilIndeksAtauKosong),
+            0x78 => Some(OpCode::CekDaftarMinimal),
+            0x79 => Some(OpCode::SebarDaftar),
             0x80 => Some(OpCode::BuatKamus),
             0x81 => Some(OpCode::AmbilKunci),
             0x82 => Some(OpCode::SimpanKunci),
             0x83 => Some(OpCode::HapusKunci),
+            0x84 => Some(OpCode::KamusSisa),
+            0x85 => Some(OpCode::SebarKamus),
             0x90 => Some(OpCode::Cetak),
             0x91 => Some(OpCode::Baca),
             0x92 => Some(OpCode::BacaAngka),
@@ -170,6 +191,8 @@ impl OpCode {
             OpCode::Konstanta => "Konstanta",
             OpCode::Pop => "Pop",
             OpCode::Dup => "Dup",
+            OpCode::KeTeks => "KeTeks",
+            OpCode::GabungTeks => "GabungTeks",
             OpCode::AmbilLokal => "AmbilLokal",
             OpCode::SimpanLokal => "SimpanLokal",
             OpCode::AmbilGlobal => "AmbilGlobal",
@@ -201,9 +224,12 @@ impl OpCode {
             OpCode::LompatJikaSalah => "LompatJikaSalah",
             OpCode::LompatJikaBenar => "LompatJikaBenar",
             OpCode::Loop => "Loop",
+            OpCode::LompatJikaBukanKosong => "LompatJikaBukanKosong",
+            OpCode::LompatJikaKosong => "LompatJikaKosong",
             OpCode::Panggil => "Panggil",
             OpCode::Kembali => "Kembali",
             OpCode::BuatClosure => "BuatClosure",
+            OpCode::PanggilSebar => "PanggilSebar",
             OpCode::BuatDaftar => "BuatDaftar",
             OpCode::AmbilIndeks => "AmbilIndeks",
             OpCode::SimpanIndeks => "SimpanIndeks",
@@ -211,10 +237,15 @@ impl OpCode {
             OpCode::TambahDaftar => "TambahDaftar",
             OpCode::HapusIndeks => "HapusIndeks",
             OpCode::AmbilIris => "AmbilIris",
+            OpCode::AmbilIndeksAtauKosong => "AmbilIndeksAtauKosong",
+            OpCode::CekDaftarMinimal => "CekDaftarMinimal",
+            OpCode::SebarDaftar => "SebarDaftar",
             OpCode::BuatKamus => "BuatKamus",
             OpCode::AmbilKunci => "AmbilKunci",
             OpCode::SimpanKunci => "SimpanKunci",
             OpCode::HapusKunci => "HapusKunci",
+            OpCode::KamusSisa => "KamusSisa",
+            OpCode::SebarKamus => "SebarKamus",
             OpCode::Cetak => "Cetak",
             OpCode::Baca => "Baca",
             OpCode::BacaAngka => "BacaAngka",
@@ -287,7 +318,7 @@ impl Default for Chunk {
 mod tests {
     use super::*;
 
-    /// Semua opcode yang valid harus roundtrip: from_u8(byte) → name() tidak kosong.
+    /// Semua opcode yang valid harus roundtrip: from_u8(byte) -> name() tidak kosong.
     #[test]
     fn opcode_roundtrip() {
         for byte in 0u16..=255 {
@@ -305,8 +336,6 @@ mod tests {
         for byte in 0u8..=255 {
             if let Some(op) = OpCode::from_u8(byte) {
                 let name = op.name();
-                // Simpan berdasarkan nama untuk deteksi duplikat
-                // (dua opcode berbeda dengan nilai sama → from_u8 hanya return satu)
                 assert!(
                     !seen[byte as usize],
                     "opcode 0x{:02X} ('{}') terdaftar dua kali",
@@ -317,14 +346,15 @@ mod tests {
         }
     }
 
-    /// Golden test: daftar opcode v2 yang diketahui.
-    /// Gagal kalau ada opcode ditambah/dihapus tanpa update daftar ini.
+    /// Golden test: daftar opcode v3 yang diketahui.
     #[test]
-    fn opcode_v2_daftar_lengkap() {
+    fn opcode_v3_daftar_lengkap() {
         let known: Vec<(u8, &str)> = vec![
             (0x00, "Konstanta"),
             (0x01, "Pop"),
             (0x02, "Dup"),
+            (0x03, "KeTeks"),
+            (0x04, "GabungTeks"),
             (0x10, "AmbilLokal"),
             (0x11, "SimpanLokal"),
             (0x12, "AmbilGlobal"),
@@ -356,9 +386,12 @@ mod tests {
             (0x51, "LompatJikaSalah"),
             (0x52, "LompatJikaBenar"),
             (0x53, "Loop"),
+            (0x54, "LompatJikaBukanKosong"),
+            (0x55, "LompatJikaKosong"),
             (0x60, "Panggil"),
             (0x61, "Kembali"),
             (0x62, "BuatClosure"),
+            (0x63, "PanggilSebar"),
             (0x70, "BuatDaftar"),
             (0x71, "AmbilIndeks"),
             (0x72, "SimpanIndeks"),
@@ -366,10 +399,15 @@ mod tests {
             (0x74, "TambahDaftar"),
             (0x75, "HapusIndeks"),
             (0x76, "AmbilIris"),
+            (0x77, "AmbilIndeksAtauKosong"),
+            (0x78, "CekDaftarMinimal"),
+            (0x79, "SebarDaftar"),
             (0x80, "BuatKamus"),
             (0x81, "AmbilKunci"),
             (0x82, "SimpanKunci"),
             (0x83, "HapusKunci"),
+            (0x84, "KamusSisa"),
+            (0x85, "SebarKamus"),
             (0x90, "Cetak"),
             (0x91, "Baca"),
             (0x92, "BacaAngka"),
@@ -396,22 +434,21 @@ mod tests {
                 op.name()
             );
         }
-        // Pastikan jumlah opcode sesuai
         let total: usize = (0u8..=255)
             .filter(|b| OpCode::from_u8(*b).is_some())
             .count();
         assert_eq!(
             total,
             known.len(),
-            "jumlah opcode berubah dari v2 ({} vs {})",
+            "jumlah opcode berubah dari v3 ({} vs {})",
             known.len(),
             total
         );
     }
 
-    /// Bytecode version v2 (Paket A).
+    /// Bytecode version v3 (Paket B).
     #[test]
-    fn bytecode_version_sama_dengan_2() {
-        assert_eq!(BYTECODE_VERSION, 2);
+    fn bytecode_version_sama_dengan_3() {
+        assert_eq!(BYTECODE_VERSION, 3);
     }
 }

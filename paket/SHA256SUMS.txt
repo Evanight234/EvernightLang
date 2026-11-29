@@ -1,3 +1,3 @@
-3a220371856a02c3fb93f9eb583ace6538f5feccc3661e8b5a1e76b585ed7aa6  evernight-0.3.0-windows-x64/bin/evernight.exe
-26baace599aaf9a7ca2e47d4f73739b6b524063159510b24229be47366b83a2b  evernight-0.3.0-windows-x64/setup/Setup.exe
-5fd79e77261b177503b9a1657db61d2e83bab6be11dc83e0ac97c3bd545936e4  evernight-0.3.0-windows-x64.zip
+648cf04c393adb962d7836929528e1faa263d509798b7d5df2ba3b81f6058806  evernight-0.4.0-windows-x64/bin/evernight.exe
+17777d4d9fff85172e260486a39f11e2487996e7566b8012be86927ccd806ea6  evernight-0.4.0-windows-x64/setup/Setup.exe
+34573fbd6dcd177eb970303db55c1a45778709487df275ac06a4aef0931d8509  evernight-0.4.0-windows-x64.zip

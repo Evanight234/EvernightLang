@@ -14,7 +14,10 @@
 //! | `WKMATI`   | Kode setelah `kembali`/`lempar` tidak terjangkau   |
 //! | `WKMAGIS`  | Angka literal "magic" (heuristik)                  |
 
-use evernight_core::ast::{Block, Expr, LiteralValue, Statement};
+use evernight_core::ast::{
+    ArrayElem, Block, CallArg, DictEntry, Expr, ForIter, LiteralValue, OptionalKind, Pattern,
+    Statement,
+};
 use evernight_core::{EvernightError, Lexer, Parser};
 
 /// Batas panjang badan fungsi (baris) sebelum `WKPANJANG`.
@@ -170,6 +173,15 @@ impl Linter {
                     self.periksa_expr(e, dipakai);
                 }
             }
+            Statement::DestructureDecl {
+                pattern,
+                init,
+                line,
+                ..
+            } => {
+                self.periksa_pattern(pattern, "variabel", *line, dipakai);
+                self.periksa_expr(init, dipakai);
+            }
             Statement::FuncDecl {
                 name,
                 params,
@@ -257,18 +269,18 @@ impl Linter {
                 self.periksa_blok(body, dipakai);
             }
             Statement::ForStatement {
-                var_name,
+                binding,
                 iter,
                 body,
                 line,
             } => {
-                self.cek_nama(var_name, "variabel perulangan", *line);
+                self.periksa_pattern(binding, "variabel perulangan", *line, dipakai);
                 match iter {
-                    evernight_core::ast::ForIter::Range { start, end } => {
+                    ForIter::Range { start, end } => {
                         self.periksa_expr(start, dipakai);
                         self.periksa_expr(end, dipakai);
                     }
-                    evernight_core::ast::ForIter::Collection(e) => {
+                    ForIter::Collection(e) => {
                         self.periksa_expr(e, dipakai);
                     }
                 }
@@ -388,7 +400,11 @@ impl Linter {
                 }
                 self.periksa_expr(callee, dipakai);
                 for a in args {
-                    self.periksa_expr(a, dipakai);
+                    match a {
+                        CallArg::Positional(e) | CallArg::Spread(e) => {
+                            self.periksa_expr(e, dipakai);
+                        }
+                    }
                 }
             }
             Expr::Index { target, index, .. } => {
@@ -419,14 +435,122 @@ impl Linter {
             }
             Expr::ArrayLiteral { elements, .. } => {
                 for e in elements {
-                    self.periksa_expr(e, dipakai);
+                    match e {
+                        ArrayElem::Item(v) | ArrayElem::Spread(v) => {
+                            self.periksa_expr(v, dipakai);
+                        }
+                    }
                 }
             }
             Expr::DictLiteral { entries, .. } => {
-                for (k, v) in entries {
-                    self.periksa_expr(k, dipakai);
-                    self.periksa_expr(v, dipakai);
+                for entry in entries {
+                    match entry {
+                        DictEntry::Pair(k, v) => {
+                            self.periksa_expr(k, dipakai);
+                            self.periksa_expr(v, dipakai);
+                        }
+                        DictEntry::Spread(v) => {
+                            self.periksa_expr(v, dipakai);
+                        }
+                    }
                 }
+            }
+            Expr::StringInterp { parts, .. } => {
+                for part in parts {
+                    if let evernight_core::ast::InterpPart::Ekspresi(e) = part {
+                        self.periksa_expr(e, dipakai);
+                    }
+                }
+            }
+            Expr::IfExpr {
+                condition,
+                then_branch,
+                elif_branches,
+                else_branch,
+                ..
+            } => {
+                self.periksa_expr(condition, dipakai);
+                self.periksa_if_branch(then_branch, dipakai);
+                for (c, b) in elif_branches {
+                    self.periksa_expr(c, dipakai);
+                    self.periksa_if_branch(b, dipakai);
+                }
+                self.periksa_if_branch(else_branch, dipakai);
+            }
+            Expr::NullCoalesce { left, right, .. } => {
+                self.periksa_expr(left, dipakai);
+                self.periksa_expr(right, dipakai);
+            }
+            Expr::OptionalChain { base, steps, .. } => {
+                self.periksa_expr(base, dipakai);
+                for step in steps {
+                    match &step.kind {
+                        OptionalKind::Property(_) => {}
+                        OptionalKind::Index(i) => self.periksa_expr(i, dipakai),
+                        OptionalKind::Slice { start, end, step } => {
+                            if let Some(s) = start {
+                                self.periksa_expr(s, dipakai);
+                            }
+                            if let Some(e) = end {
+                                self.periksa_expr(e, dipakai);
+                            }
+                            if let Some(st) = step {
+                                self.periksa_expr(st, dipakai);
+                            }
+                        }
+                        OptionalKind::Call(args) => {
+                            for a in args {
+                                match a {
+                                    CallArg::Positional(e) | CallArg::Spread(e) => {
+                                        self.periksa_expr(e, dipakai);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Expr::ListComp {
+                element,
+                binding,
+                iter,
+                filter,
+                line,
+            } => {
+                self.periksa_pattern(binding, "variabel komprehensi", *line, dipakai);
+                match iter.as_ref() {
+                    ForIter::Range { start, end } => {
+                        self.periksa_expr(start, dipakai);
+                        self.periksa_expr(end, dipakai);
+                    }
+                    ForIter::Collection(e) => self.periksa_expr(e, dipakai),
+                }
+                if let Some(f) = filter {
+                    self.periksa_expr(f, dipakai);
+                }
+                self.periksa_expr(element, dipakai);
+            }
+            Expr::DictComp {
+                key,
+                value,
+                binding,
+                iter,
+                filter,
+                line,
+            } => {
+                self.periksa_pattern(binding, "variabel komprehensi", *line, dipakai);
+                match iter.as_ref() {
+                    ForIter::Range { start, end } => {
+                        self.periksa_expr(start, dipakai);
+                        self.periksa_expr(end, dipakai);
+                    }
+                    ForIter::Collection(e) => self.periksa_expr(e, dipakai),
+                }
+                if let Some(f) = filter {
+                    self.periksa_expr(f, dipakai);
+                }
+                self.periksa_expr(key, dipakai);
+                self.periksa_expr(value, dipakai);
             }
             Expr::FuncExpr { params, body, line } => {
                 if params.len() > MAKS_PARAM {
@@ -447,6 +571,52 @@ impl Linter {
                     }
                 }
                 self.periksa_blok(body, dipakai);
+            }
+        }
+    }
+
+    fn periksa_if_branch(
+        &mut self,
+        branch: &evernight_core::ast::IfBranch,
+        dipakai: &mut Vec<String>,
+    ) {
+        match branch {
+            evernight_core::ast::IfBranch::Expr(e) => self.periksa_expr(e, dipakai),
+            evernight_core::ast::IfBranch::Block(b) => self.periksa_blok(b, dipakai),
+        }
+    }
+
+    fn periksa_pattern(
+        &mut self,
+        pat: &Pattern,
+        jenis: &str,
+        line: usize,
+        dipakai: &mut Vec<String>,
+    ) {
+        match pat {
+            Pattern::Ident(n) => self.cek_nama(n, jenis, line),
+            Pattern::Wildcard => {}
+            Pattern::Daftar { items, rest, .. } => {
+                for item in items {
+                    self.periksa_pattern(&item.pattern, jenis, line, dipakai);
+                    if let Some(d) = &item.default {
+                        self.periksa_expr(d, dipakai);
+                    }
+                }
+                if let Some(n) = rest {
+                    self.cek_nama(n, jenis, line);
+                }
+            }
+            Pattern::Kamus { entries, rest, .. } => {
+                for entry in entries {
+                    self.periksa_pattern(&entry.binding, jenis, line, dipakai);
+                    if let Some(d) = &entry.default {
+                        self.periksa_expr(d, dipakai);
+                    }
+                }
+                if let Some(n) = rest {
+                    self.cek_nama(n, jenis, line);
+                }
             }
         }
     }
@@ -519,6 +689,7 @@ fn baris_terakhir_blok(blok: &Block) -> usize {
 fn baris_terakhir_stmt(stmt: &Statement) -> usize {
     match stmt {
         Statement::VarDecl { line, .. }
+        | Statement::DestructureDecl { line, .. }
         | Statement::FuncDecl { line, .. }
         | Statement::IfStatement { line, .. }
         | Statement::MatchStatement { line, .. }
@@ -646,5 +817,17 @@ mod tests {
     fn galat_parse_dikembalikan() {
         let r = lint("variabel 123 = 1\n");
         assert!(r.is_err());
+    }
+
+    #[test]
+    fn lint_paket_b_impor_dan_destruktur_snake_case() {
+        let src_ok = "impor \"json\"\nvariabel [x_satu, ...sisa_daftar] = [1, 2, 3]\nvariabel hasil = [v * 2 untuk v dalam sisa_daftar]\ncetak(f\"ok {json.tulis(hasil)} {x_satu}\")\n";
+        let h_ok = lint(src_ok).unwrap();
+        assert!(!kode(&h_ok, "WKIMPOR"), "{:?}", h_ok.peringatan);
+        assert!(!kode(&h_ok, "WKHURUF"), "{:?}", h_ok.peringatan);
+
+        let src_bad = "variabel {namaSaya} = {\"namaSaya\": 1}\ncetak(namaSaya)\n";
+        let h_bad = lint(src_bad).unwrap();
+        assert!(kode(&h_bad, "WKHURUF"), "{:?}", h_bad.peringatan);
     }
 }

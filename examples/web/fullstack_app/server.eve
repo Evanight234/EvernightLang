@@ -1,0 +1,94 @@
+# Demo 4: Aplikasi Catatan Full-Stack (Backend `web` + Frontend `dom`/`gaya`)
+# Uji mandiri backend: evernight run examples/web/fullstack_app/server.eve -- --uji
+# Build frontend produksi: evernight web bangun examples/web/fullstack_app/publik -o examples/web/fullstack_app/dist
+# Jalankan full-stack server: evernight run examples/web/fullstack_app/server.eve
+
+impor "web"
+
+tetap status_dibuat = angka("201")
+tetap status_buruk = angka("400")
+tetap status_hilang = angka("404")
+
+fungsi daftarkan_api_catatan(api, state) {
+    api.dapatkan("/catatan", fungsi() {
+        kembali { "jumlah": panjang(state.items), "data": state.items }
+    })
+
+    api.kirim("/catatan", fungsi(req, res) {
+        variabel muatan = kosong
+        coba {
+            muatan = req.json()
+        } tangkap (err) {
+            kembali res.status(status_buruk).json({ "galat": f"JSON tidak valid: {err}" })
+        }
+        variabel isi = muatan?.dapatkan("isi", "") ?? ""
+        jika isi == "" {
+            kembali res.status(status_buruk).json({ "galat": "Kolom 'isi' wajib diisi" })
+        }
+        state.seq = state.seq + 1
+        variabel item = { "id": state.seq, "isi": isi }
+        state.items.tambah(item)
+        kembali res.status(status_dibuat).json(item)
+    })
+
+    api.hapus("/catatan/:id", fungsi(req, res) {
+        variabel target = req.param.id
+        variabel awal = panjang(state.items)
+        state.items = [c untuk c dalam state.items jika teks(c.id) != target]
+        jika panjang(state.items) == awal {
+            kembali res.status(status_hilang).json({ "galat": f"Catatan #{target} tidak ditemukan" })
+        }
+        kembali { "dihapus": target }
+    })
+}
+
+fungsi buat_app_fullstack() {
+    variabel app = web.aplikasi()
+    variabel state = {
+        "seq": 2,
+        "items":[
+        { "id": 1, "isi": "Backend & Frontend satu bahasa: EvernightLanguage" },
+        { "id": 2, "isi": "Kompilasi UI dengan `evernight web bangun`" },
+        ],
+    }
+
+    app.gunakan(web.cors())
+    variabel api = app.grup("/api")
+    daftarkan_api_catatan(api, state)
+
+    jika ada_file("dist/index.html") {
+        app.statis("/", "dist")
+    } lainnya {
+        app.dapatkan("/", fungsi() {
+            kembali web.html("<h1>Full-Stack EvernightLanguage</h1><p>Jalankan <code>evernight web bangun publik -o dist</code> terlebih dahulu.</p>")
+        })
+    }
+    kembali app
+}
+
+fungsi uji_fullstack(app) {
+    variabel r1 = app.simulasikan("GET", "/api/catatan")
+    pastikan (r1.ok)
+    pastikan (r1.json().jumlah == 2)
+
+    variabel r2 = app.simulasikan("POST", "/api/catatan", {
+        "json": { "isi": "Catatan terintegrasi" },
+    })
+    pastikan (r2.status == status_dibuat)
+    pastikan (r2.json().id == angka("3"))
+
+    variabel r3 = app.simulasikan("DELETE", "/api/catatan/3")
+    pastikan (r3.ok)
+
+    variabel r4 = app.simulasikan("GET", "/api/catatan")
+    pastikan (r4.json().jumlah == 2)
+
+    cetak("Demo fullstack_app lulus uji mandiri backend (4/4).")
+}
+
+variabel app = buat_app_fullstack()
+jika "--uji" dalam argumen() {
+    uji_fullstack(app)
+} lainnya {
+    app.jalankan()
+}

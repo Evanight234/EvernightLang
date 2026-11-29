@@ -1,0 +1,184 @@
+# Demo 2: UI Modern Reaktif Murni HTML + EvernightLanguage (`dom` + `gaya`)
+# Jalankan: evernight web dev examples/web/ui_modern
+
+impor "dom"
+impor "gaya"
+
+fungsi pasang_tema_dan_gaya() {
+    gaya.reset()
+    gaya.tema({
+        "ungu": "#7F77DD",
+        "aksen": "#38BDF8",
+        "latar": "#0B1120",
+        "permukaan": "#1E293B",
+        "teks": "#F1F5F9",
+    })
+    gaya.kunci_animasi("muncul", {
+        "dari": { "opasitas": 0, "transformasi": "translateY(8px)" },
+        "ke": { "opasitas": 1, "transformasi": "translateY(0)" },
+    })
+    gaya.aturan("body", {
+        "latar": gaya.var("latar"),
+        "warna": gaya.var("teks"),
+        "huruf": "system-ui, -apple-system, sans-serif",
+        "bantalan": "24px",
+    })
+    gaya.kelas("wadah", {
+        "lebar_maks": "820px",
+        "margin": "0 auto",
+        "tampilan": "fleks",
+        "arah_fleks": "kolom",
+        "celah": "16px",
+        "animasi": "muncul 0.3s ease-out",
+    })
+    gaya.kelas("kepala-kartu", {
+        "latar": gaya.gradien("135deg", "#312E81", "#0F172A"),
+        "bantalan": "24px",
+        "radius_sudut": "16px",
+        "garis_tepi": "1px solid #4338CA",
+    })
+}
+
+fungsi pasang_gaya_komponen() {
+    gaya.kelas("tombol", {
+        "latar": gaya.var("ungu"),
+        "warna": "#FFFFFF",
+        "garis_tepi": "none",
+        "bantalan": "10px",
+        "radius_sudut": "10px",
+        "tebal_huruf": "600",
+        "kursor": "tunjuk",
+        "saat_sorot": { "opasitas": 0.9 },
+        "saat_fokus": { "garis_luar": "2px solid #38BDF8" },
+    })
+    gaya.kelas("baris-kisi", {
+        "tampilan": "kisi",
+        "kolom_kisi": "1fr auto",
+        "celah": "16px",
+        "bantalan": "16px",
+        "latar": gaya.var("permukaan"),
+        "radius_sudut": "10px",
+        "rata_silang": "tengah",
+    })
+    gaya.responsif("(max-width: 768px)", {
+        ".baris-kisi": { "kolom_kisi": "1fr" },
+    })
+}
+
+fungsi buat_baris_item(item, daftar_sig) {
+    variabel label_status = jika item.selesai maka "[Selesai] " lainnya "[Aktif] "
+    kembali dom.buat("div", { "kelas": "baris-kisi" },
+    dom.buat("span", label_status + item.nama),
+    dom.buat("button", {
+        "kelas": "tombol",
+        "saat_klik": fungsi() {
+            variabel baru = []
+            untuk it dalam daftar_sig.ambil() {
+                jika it.id == item.id {
+                    baru.tambah({ "id": it.id, "nama": it.nama, "selesai": bukan it.selesai })
+                } lainnya {
+                    baru.tambah(it)
+                }
+            }
+            daftar_sig.atur(baru)
+        },
+    }, jika item.selesai maka "Buka Kembali" lainnya "Tandai Selesai")
+    )
+}
+
+fungsi buat_kontrol_toolbar(daftar_sig, saring_sig, halaman_sig, hitung_klik) {
+    variabel input_judul = dom.buat("input", {
+        "id": "input-tugas",
+        "placeholder": "Tulis item baru...",
+        "gaya": { "bantalan": "10px", "radius_sudut": "10px", "garis_tepi": "1px solid #475569", "latar": "#0F172A", "warna": "#F8FAFC" },
+    })
+    variabel btn_tambah = dom.buat("button", {
+        "id": "btn-tambah",
+        "kelas": "tombol",
+        "saat_klik": fungsi() {
+            variabel teks_baru = input_judul.nilai().bersih()
+            variabel sekarang = daftar_sig.ambil()
+            variabel berikutnya = sekarang.salin()
+            variabel nama_item = jika teks_baru == "" maka f"Item Reaktif #{panjang(sekarang) + 1}" lainnya teks_baru
+            berikutnya.tambah({ "id": panjang(sekarang) + 1, "nama": nama_item, "selesai": salah })
+            daftar_sig.atur(berikutnya)
+            hitung_klik.ubah(fungsi(v) { kembali v + 1 })
+            input_judul.nilai("")
+        },
+    }, "+ Tambah Item")
+    variabel btn_filter = dom.buat("button", {
+        "id": "btn-filter-aktif",
+        "kelas": "tombol",
+        "saat_klik": fungsi() {
+            saring_sig.atur(jika saring_sig.ambil() == "semua" maka "aktif" lainnya "semua")
+            hitung_klik.ubah(fungsi(v) { kembali v + 1 })
+        },
+    }, "Ganti Filter")
+    variabel btn_rute = dom.buat("button", {
+        "id": "btn-tab-tentang",
+        "kelas": "tombol",
+        "saat_klik": fungsi() {
+            dom.navigasi(jika halaman_sig.ambil() == "utama" maka "/tentang" lainnya "/")
+        },
+    }, "Pindah Rute SPA")
+    kembali dom.buat("div", { "gaya": { "tampilan": "fleks", "celah": "10px", "bungkus_fleks": "bungkus" } },
+    input_judul, btn_tambah, btn_filter, btn_rute
+    )
+}
+
+fungsi pasang_rute_dan_tampilan(daftar_sig, saring_sig, halaman_sig) {
+    dom.efek(fungsi() { dom.simpan_lokal("ev_ui_modern_items", daftar_sig.ambil()) })
+    dom.rute({
+        "/": fungsi() { halaman_sig.atur("utama") },
+        "/tentang": fungsi() { halaman_sig.atur("tentang") },
+        "*": fungsi() { halaman_sig.atur("utama") },
+    }, { "jalur_awal": "/" })
+
+    variabel daftar_el = dom.buat("div", { "id": "daftar-item", "gaya": { "tampilan": "fleks", "arah_fleks": "kolom", "celah": "10px" } })
+    dom.ikat_daftar(daftar_el, dom.hitung(fungsi() {
+        variabel semua = daftar_sig.ambil()
+        jika saring_sig.ambil() == "aktif" {
+            kembali [it untuk it dalam semua jika bukan it.selesai]
+        }
+        kembali semua
+    }), fungsi(item) { kembali buat_baris_item(item, daftar_sig) })
+
+    variabel panel_tentang = dom.buat("div", { "id": "panel-tentang" })
+    dom.tampilkan_jika(panel_tentang, dom.hitung(fungsi() { kembali halaman_sig.ambil() == "tentang" }), fungsi() {
+        kembali dom.buat("div", { "kelas": "baris-kisi" },
+        dom.buat("p", "Dibangun 100% memakai HTML + EvernightLanguage (dom & gaya) tanpa CSS atau JS manual!")
+        )
+    })
+    kembali { "daftar": daftar_el, "tentang": panel_tentang }
+}
+
+fungsi jalankan_ui() {
+    pasang_tema_dan_gaya()
+    pasang_gaya_komponen()
+    variabel awal = dom.baca_lokal("ev_ui_modern_items", [
+    { "id": 1, "nama": "Belajar Sinyal Reaktif", "selesai": benar },
+    { "id": 2, "nama": "Styling Bahasa Indonesia", "selesai": salah },
+    ])
+    variabel daftar_sig = dom.sinyal(awal)
+    variabel saring_sig = dom.sinyal("semua")
+    variabel halaman_sig = dom.sinyal("utama")
+    variabel hitung_klik = dom.sinyal(0)
+    variabel bagian = pasang_rute_dan_tampilan(daftar_sig, saring_sig, halaman_sig)
+    variabel ringkasan = dom.hitung(fungsi() {
+        kembali f"Total: {panjang(daftar_sig.ambil())} | Filter: {saring_sig.ambil()} | Interaksi: {hitung_klik.ambil()} | Rute: {halaman_sig.ambil()}"
+    })
+    variabel toolbar = buat_kontrol_toolbar(daftar_sig, saring_sig, halaman_sig, hitung_klik)
+    dom.pilih("#akar").pasang(
+    dom.buat("main", { "kelas": "wadah" },
+    dom.buat("header", { "kelas": "kepala-kartu" },
+    dom.buat("h1", "Dashboard UI Modern EvernightLanguage"),
+    dom.buat("p", { "id": "ringkasan-status" }, ringkasan)
+    ),
+    toolbar,
+    bagian.daftar,
+    bagian.tentang
+    )
+    )
+}
+
+jalankan_ui()

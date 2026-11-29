@@ -59,6 +59,25 @@
 - **Master SVG logo** belum tersedia (sumber raster saja).
 - **Installer belum diuji di komputer bersih** (7E).
 
+## [0.4.0] - 2026-11-29
+
+### Ditambahkan
+- **Sintaks Modern Paket B (`B1`–`B6`), `impor "json"` & Bytecode v3**:
+  - Interpolasi `f"..."`/`f'...'`, destructuring daftar/kamus bersarang (`[a, b = 10, ...sisa]`, `{nama, ..._}`), `jika`-ekspresi (blok & `maka`), null-coalescing `??`, optional chaining `?.`/`?.[i]`/`?.[a:b]`/`?.()`, variadic `...args` & spread, list/dict comprehension terisolasi, pengulangan `[0] * n`, keanggotaan `dalam` penuh + `bukan dalam`, `panjang(x)`, method koleksi, serta `impor "json"` dan `BYTECODE_VERSION = 3` (69 opcode).
+- **Backend Web Server Murni Rust (`impor "web"`)**:
+  - Unwinding `coba`/`tangkap` lintas fungsi & `Vm::panggil_nilai_sinkron`.
+  - Server HTTP/1.1 hybrid 8-worker TCP + Single-Owner VM Actor, router `:param`/`*wildcard`/`grup` (metode EN/ID), middleware bawang *re-entrant* (`web.cors()`, `web.pencatat()`), template SSR HTML XSS-safe (`{{ }}`/`{{{ }}}`/`{% jika %}`/`{% untuk %}`/`{% sisip %}`), berkas statis bersandbox anti-traversal (`BAHAYA [SECURITY]`), dan HTTP client (`web.ambil_url`/`kirim_url`).
+- **Frontend `"HTML + EvernightLanguage"` (`crates/evernight_web`)**:
+  - Transpiler AST `.eve` → ES2022 JS berparitas semantik VM, bundler multi-berkas bersandbox, dan HTML processor `<script type="text/evernight">` & `<style type="text/evernight">` dengan tree-shaking serta SSE Live Reload.
+  - 4 modul browser Bahasa Indonesia: `dom` (sinyal reaktif *glitch-free*, SPA router, `ambil_api`, `simpan_lokal`), `gaya` (pengganti CSS, `:root` tema, responsif, `@keyframes`), `kanvas` (10 bentuk 2D, arah/rotasi, tabrakan, partikel, kamera 2D), dan `animasi` (12 kurva easing, `tween`, `pegas`, `urutan`, `paralel`).
+- **CLI Terpadu `v0.4.0`, 4 Demo Web Nyata & Ekstensi VS Code**:
+  - Perintah baru aksi-dulu yang 100% kompatibel mundur: `evernight run web [target]` (auto-deteksi Full-Stack / Backend / Frontend), `evernight run march [berkas]`, `evernight buat <web|kanvas|fullstack|api|app|notebook> <nama>` (`alias: new`), dan `evernight build web [dir]` (`alias: bangun`), bersama `evernight web buat|dev|bangun|kompilasi`.
+  - 4 demo lengkap di `examples/web/` (`api_tugas`, `ui_modern`, `animasi_objek`, `fullstack_app`).
+  - Grammar injeksi HTML VS Code (`evernight-html-injection.tmLanguage.json`), 6 snippet baru, autocomplete titik modul web/json, dokumentasi Vault (`WEB_FULLSTACK.md`), dan halaman Astro ID/EN `/docs/web-fullstack`.
+
+### Diperbaiki
+- **`evernight_fmt` Unary `bukan`**: Memisahkan keyword alfabetis `Bukan` dari penghapus spasi operator unary simbolik (`-`, `+`, `!`) agar `{ "selesai": bukan it.selesai }` tidak melebur menjadi `bukanit.selesai`, dan mempertahankan spasi sebelum `(` pada `bukan (a dan b)`.
+
 ## [0.3.0] - 2026-11-23
 
 ### Ditambahkan

@@ -1,0 +1,173 @@
+# Demo 1: REST API Manajemen Tugas (`impor "web"` + `impor "json"`)
+# Uji mandiri: evernight run examples/web/api_tugas/server.eve -- --uji
+# Jalankan server: evernight run examples/web/api_tugas/server.eve
+
+impor "web"
+impor "json"
+
+tetap status_ok = angka("200")
+tetap status_dibuat = angka("201")
+tetap status_kosong = angka("204")
+tetap status_buruk = angka("400")
+tetap status_hilang = angka("404")
+
+fungsi daftarkan_kesehatan(app, state) {
+    app.dapatkan("/kesehatan", fungsi(req, res) {
+        variabel ringkas = json.tulis({
+            "jalur": req.jalur,
+            "layanan": "api_tugas",
+            "status": "sehat",
+            "total": panjang(state.items),
+        })
+        kembali res.status(status_ok).kepala("Content-Type", "application/json; charset=utf-8").kirim(ringkas)
+    })
+}
+
+fungsi daftarkan_rute_baca(api, state) {
+    api.dapatkan("/tugas", fungsi(req) {
+        variabel selesai_filter = req.kueri.dapatkan("selesai", "semua")
+        variabel daftar_hasil = jika selesai_filter == "ya" {
+            [t untuk t dalam state.items jika t.selesai]
+        } lainnya_jika selesai_filter == "belum" {
+            [t untuk t dalam state.items jika bukan t.selesai]
+        } lainnya {
+            state.items
+        }
+        kembali { "jumlah": panjang(daftar_hasil), "data": daftar_hasil }
+    })
+
+    api.dapatkan("/tugas/:id", fungsi(req, res) {
+        variabel target = req.param.id
+        variabel temuan = [t untuk t dalam state.items jika teks(t.id) == target]
+        jika panjang(temuan) == 0 {
+            kembali res.status(status_hilang).json({ "galat": f"Tugas #{target} tidak ada" })
+        }
+        kembali temuan[0]
+    })
+}
+
+fungsi perbarui_tugas_item(api, state) {
+    api.ubah("/tugas/:id", fungsi(req, res) {
+        variabel target = req.param.id
+        variabel muatan = kosong
+        coba {
+            muatan = req.json()
+        } tangkap (err) {
+            kembali res.status(status_buruk).json({ "galat": f"JSON rusak: {err}" })
+        }
+        untuk item dalam state.items {
+            jika teks(item.id) == target {
+                jika "judul" dalam muatan {
+                    item["judul"] = muatan["judul"]
+                }
+                jika "selesai" dalam muatan {
+                    item["selesai"] = muatan["selesai"]
+                }
+                kembali item
+            }
+        }
+        kembali res.status(status_hilang).json({ "galat": f"Tugas #{target} tidak ada" })
+    })
+}
+
+fungsi daftarkan_rute_tulis(api, state) {
+    api.kirim("/tugas", fungsi(req, res) {
+        variabel muatan = kosong
+        coba {
+            muatan = req.json()
+        } tangkap (err) {
+            kembali res.status(status_buruk).json({ "galat": f"Payload tidak valid: {err}" })
+        }
+        variabel judul_baru = muatan?.dapatkan("judul", "") ?? ""
+        jika judul_baru == "" {
+            kembali res.status(status_buruk).json({ "galat": "Kolom 'judul' wajib diisi" })
+        }
+        state.seq = state.seq + 1
+        variabel baru = {
+            "id": state.seq,
+            "judul": judul_baru,
+            "selesai": muatan?.dapatkan("selesai", salah) ?? salah,
+        }
+        state.items.tambah(baru)
+        kembali res.status(status_dibuat).json(baru)
+    })
+
+    perbarui_tugas_item(api, state)
+
+    api.hapus("/tugas/:id", fungsi(req, res) {
+        variabel target = req.param.id
+        variabel awal = panjang(state.items)
+        state.items = [t untuk t dalam state.items jika teks(t.id) != target]
+        jika panjang(state.items) == awal {
+            kembali res.status(status_hilang).json({ "galat": f"Tugas #{target} tidak ada" })
+        }
+        kembali { "dihapus": target }
+    })
+}
+
+fungsi buat_server() {
+    variabel app = web.aplikasi()
+    variabel state = {
+        "seq": 2,
+        "items":[
+        { "id": 1, "judul": "Rancang Skema API", "selesai": benar },
+        { "id": 2, "judul": "Integrasi Frontend DOM", "selesai": salah },
+        ],
+    }
+
+    app.gunakan(web.cors())
+    app.gunakan(fungsi(req, res, berikutnya) {
+        coba {
+            res.kepala("X-Layanan", "EvernightTugas")
+            res.kepala("X-Jalur", req.jalur)
+            kembali berikutnya()
+        } tangkap (err) {
+            kembali res.status(angka("500")).json({ "galat": f"Kesalahan internal: {err}" })
+        }
+    })
+
+    daftarkan_kesehatan(app, state)
+    variabel api = app.grup("/api")
+    daftarkan_rute_baca(api, state)
+    daftarkan_rute_tulis(api, state)
+    kembali app
+}
+
+fungsi uji_mandiri(app) {
+    variabel r_sehat = app.simulasikan("GET", "/kesehatan")
+    pastikan (r_sehat.ok)
+    pastikan (r_sehat.json().layanan == "api_tugas")
+
+    variabel r_buat = app.simulasikan("POST", "/api/tugas", {
+        "json": { "judul": "Deploy ke Produksi" },
+    })
+    pastikan (r_buat.status == status_dibuat)
+    pastikan (r_buat.json().id == angka("3"))
+
+    variabel r_ubah = app.simulasikan("PUT", "/api/tugas/3", {
+        "json": { "selesai": benar },
+    })
+    pastikan (r_ubah.ok)
+    pastikan (r_ubah.json().selesai)
+
+    variabel r_selesai = app.simulasikan("GET", "/api/tugas?selesai=ya")
+    pastikan (r_selesai.json().jumlah == 2)
+
+    variabel r_hapus = app.simulasikan("DELETE", "/api/tugas/3")
+    pastikan (r_hapus.ok)
+
+    variabel r_hilang = app.simulasikan("GET", "/api/tugas/999")
+    pastikan (r_hilang.status == status_hilang)
+
+    variabel r_cors = app.simulasikan("OPTIONS", "/api/tugas")
+    pastikan (r_cors.status == status_kosong)
+
+    cetak("Demo api_tugas lulus seluruh uji mandiri CRUD (7/7).")
+}
+
+variabel app = buat_server()
+jika "--uji" dalam argumen() {
+    uji_mandiri(app)
+} lainnya {
+    app.jalankan()
+}

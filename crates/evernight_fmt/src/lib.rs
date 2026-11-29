@@ -193,20 +193,35 @@ fn susun_baris(token: &[T]) -> String {
 fn perlu_spasi(a: &T, b: &T, sebelum_a: Option<&T>, di_dalam_siku: bool) -> bool {
     use TokenType::*;
 
-    // Tanpa spasi setelah pembuka.
-    if matches!(a.tipe, KurungBuka | SikuBuka) {
-        return false;
-    }
-    // Tanpa spasi sebelum penutup / pemisah erat.
+    // Tanpa spasi setelah pembuka atau segmen awal/tengah f-string.
     if matches!(
-        b.tipe,
-        KurungTutup | SikuTutup | Koma | TitikKoma | TitikDua | Titik
+        a.tipe,
+        KurungBuka | SikuBuka | TeksFormatMulai(_) | TeksFormatTengah(_)
     ) {
         return false;
     }
-    // Tanpa spasi setelah titik (akses properti / metode).
-    if matches!(a.tipe, Titik) {
+    // Tanpa spasi sebelum penutup, segmen tengah/akhir f-string, atau pemisah erat.
+    if matches!(
+        b.tipe,
+        KurungTutup
+            | SikuTutup
+            | Koma
+            | TitikKoma
+            | TitikDua
+            | Titik
+            | TanyaTitik
+            | TeksFormatTengah(_)
+            | TeksFormatAkhir(_)
+    ) {
         return false;
+    }
+    // Tanpa spasi setelah titik, optional chaining `?.`, atau spread/rest `...`.
+    if matches!(a.tipe, Titik | TanyaTitik | TitikTiga) {
+        return false;
+    }
+    // Selalu ada spasi antara `bukan` dan `dalam`.
+    if matches!(a.tipe, Bukan) && matches!(b.tipe, Dalam) {
+        return true;
     }
     // Tanpa spasi setelah ':' di dalam operator slicing `[awal:akhir:langkah]`.
     if di_dalam_siku && matches!(a.tipe, TitikDua) {
@@ -216,15 +231,15 @@ fn perlu_spasi(a: &T, b: &T, sebelum_a: Option<&T>, di_dalam_siku: bool) -> bool
     if matches!(a.tipe, Koma) {
         return true;
     }
-    // Operator unary: tidak ada spasi ke operandnya.
-    if matches!(a.tipe, Kurang | Tambah | Seru | Bukan) && unary_context(sebelum_a) {
+    // Operator unary simbolik: tidak ada spasi ke operandnya (`bukan` adalah kata kunci alfabetis).
+    if matches!(a.tipe, Kurang | Tambah | Seru) && unary_context(sebelum_a) {
         return false;
     }
-    // Sebelum `(`: spasi hanya untuk kata kunci kontrol.
+    // Sebelum `(`: spasi hanya untuk kata kunci kontrol & `bukan`.
     if matches!(b.tipe, KurungBuka) {
         return matches!(
             a.tipe,
-            Jika | LainnyaJika | Selama | Untuk | Tangkap | Cocok | Pastikan
+            Jika | LainnyaJika | Selama | Untuk | Tangkap | Cocok | Pastikan | Bukan
         );
     }
     // `[` : tanpa spasi bila pengindeksan (setelah identifier/tutup/literal),
@@ -232,7 +247,14 @@ fn perlu_spasi(a: &T, b: &T, sebelum_a: Option<&T>, di_dalam_siku: bool) -> bool
     if matches!(b.tipe, SikuBuka) {
         return !matches!(
             a.tipe,
-            Identifier(_) | KurungTutup | SikuTutup | Angka(_) | Teks(_) | Wildcard
+            Identifier(_)
+                | KurungTutup
+                | SikuTutup
+                | Angka(_)
+                | Teks(_)
+                | TeksFormatUtuh(_)
+                | TeksFormatAkhir(_)
+                | Wildcard
         );
     }
     true
@@ -243,40 +265,46 @@ fn unary_context(t: Option<&T>) -> bool {
     use TokenType::*;
     match t {
         None => true,
-        Some(x) => matches!(
-            x.tipe,
-            KurungBuka
-                | SikuBuka
-                | KurawalBuka
-                | Koma
-                | TitikDua
-                | Sama
-                | TambahSama
-                | KurangSama
-                | BintangSama
-                | GarisMiringSama
-                | SamaSama
-                | SeruSama
-                | KurangDariSimbol
-                | KurangSamaSimbol
-                | LebihDariSimbol
-                | LebihSamaSimbol
-                | Tambah
-                | Kurang
-                | Bintang
-                | GarisMiring
-                | Persen
-                | BintangBintang
-                | Dan
-                | Atau
-                | DanSimbol
-                | AtauSimbol
-                | Seru
-                | Bukan
-                | Kembali
-                | Lempar
-                | Kasus
-        ),
+        Some(x) => {
+            matches!(
+                x.tipe,
+                KurungBuka
+                    | SikuBuka
+                    | KurawalBuka
+                    | Koma
+                    | TitikDua
+                    | Sama
+                    | TambahSama
+                    | KurangSama
+                    | BintangSama
+                    | GarisMiringSama
+                    | SamaSama
+                    | SeruSama
+                    | KurangDariSimbol
+                    | KurangSamaSimbol
+                    | LebihDariSimbol
+                    | LebihSamaSimbol
+                    | Tambah
+                    | Kurang
+                    | Bintang
+                    | GarisMiring
+                    | Persen
+                    | BintangBintang
+                    | Dan
+                    | Atau
+                    | DanSimbol
+                    | AtauSimbol
+                    | Seru
+                    | Bukan
+                    | TanyaTanya
+                    | Lainnya
+                    | Kembali
+                    | Lempar
+                    | Kasus
+                    | TeksFormatMulai(_)
+                    | TeksFormatTengah(_)
+            ) || matches!(&x.tipe, Identifier(s) if s == "maka")
+        }
     }
 }
 
@@ -399,5 +427,52 @@ mod tests {
         assert_eq!(f("cetak(a[::-1])\n"), "cetak(a[::-1])\n");
         assert_eq!(f("cetak(a[-3:-1])\n"), "cetak(a[-3:-1])\n");
         assert_eq!(f("variabel k={\"a\":1}\n"), "variabel k = { \"a\": 1 }\n");
+    }
+
+    #[test]
+    fn paket_b_fstring_coalesce_optional_spread_idempoten() {
+        assert_eq!(
+            f("variabel s=f\"Halo { nama }! {-1}\"\n"),
+            "variabel s = f\"Halo {nama}! {-1}\"\n"
+        );
+        assert_eq!(
+            f("variabel v = a ?? b ?? -1\n"),
+            "variabel v = a ?? b ?? -1\n"
+        );
+        assert_eq!(
+            f("variabel x = obj ?. nama ?.[ 0 ] ?. ( 1 )\n"),
+            "variabel x = obj?.nama?.[0]?.(1)\n"
+        );
+        assert_eq!(
+            f("fungsi f(a, ... sisa) {\nkembali [ ...a, ...sisa ]\n}\n"),
+            "fungsi f(a, ...sisa) {\n    kembali [...a, ...sisa]\n}\n"
+        );
+        assert_eq!(
+            f("variabel ada=x bukan dalam d\n"),
+            "variabel ada = x bukan dalam d\n"
+        );
+        assert_eq!(
+            f("variabel { nama , ... lain } = obj\n"),
+            "variabel { nama, ...lain } = obj\n"
+        );
+        let komp = "variabel g = [x * 2 untuk x dalam data jika x > 0]\n";
+        assert_eq!(f(komp), komp);
+        assert_eq!(f(&f(komp)), komp);
+    }
+
+    #[test]
+    fn unary_bukan_pertahankan_spasi() {
+        assert_eq!(f("variabel x=bukan benar\n"), "variabel x = bukan benar\n");
+        assert_eq!(
+            f("variabel d={\"selesai\":bukan it.selesai}\n"),
+            "variabel d = { \"selesai\": bukan it.selesai }\n"
+        );
+        assert_eq!(
+            f("variabel k=bukan (a dan b)\n"),
+            "variabel k = bukan (a dan b)\n"
+        );
+        assert_eq!(f("variabel p=bukan -1\n"), "variabel p = bukan -1\n");
+        let sudah_rapi = "variabel z = bukan it.selesai\n";
+        assert_eq!(f(&f(sudah_rapi)), sudah_rapi);
     }
 }

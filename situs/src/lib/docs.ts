@@ -46,6 +46,7 @@ export const sidebar: GrupSidebar[] = [
       { label: 'Instalasi', labelEn: 'Installation', href: '/docs/instalasi' },
       { label: 'Mulai dalam 5 Menit', labelEn: 'Get Started in 5 Minutes', href: '/docs/quickstart' },
       { label: 'Web Notebook March', labelEn: 'March Web Notebook', href: '/docs/march' },
+      { label: 'Web Full-Stack (HTML + Eve)', labelEn: 'Full-Stack Web (HTML + Eve)', href: '/docs/web-fullstack' },
     ],
   },
   {

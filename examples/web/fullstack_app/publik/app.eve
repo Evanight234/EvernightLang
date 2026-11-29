@@ -1,0 +1,100 @@
+# Demo 4 Frontend: Klien API Catatan (`dom` + `gaya`)
+impor "dom"
+impor "gaya"
+
+fungsi pasang_gaya_catatan() {
+    gaya.reset()
+    gaya.aturan("body", {
+        "latar": "#0F172A",
+        "warna": "#F8FAFC",
+        "huruf": "system-ui, sans-serif",
+        "bantalan": "28px",
+    })
+    gaya.kelas("kotak-utama", {
+        "lebar_maks": "680px",
+        "margin": "0 auto",
+        "tampilan": "fleks",
+        "arah_fleks": "kolom",
+        "celah": "14px",
+    })
+    gaya.kelas("kartu-catatan", {
+        "latar": "#1E293B",
+        "bantalan": "14px",
+        "radius_sudut": "10px",
+        "tampilan": "fleks",
+        "rata_utama": "antara",
+        "rata_silang": "tengah",
+    })
+    gaya.kelas("btn-utama", {
+        "latar": "#7F77DD",
+        "warna": "#FFFFFF",
+        "garis_tepi": "none",
+        "bantalan": "10px",
+        "radius_sudut": "10px",
+        "kursor": "tunjuk",
+    })
+}
+
+fungsi muat_daftar_api(catatan_sig, info_sig) {
+    dom.ambil_api("/api/catatan").lalu(fungsi(res) {
+        jika res.ok {
+            catatan_sig.atur(res.json().data)
+            info_sig.atur("Sinkron dengan server Rust Evernight")
+        }
+    }).tangkap (fungsi(err) {
+        info_sig.atur(f"Mode offline/pratinjau statis: {err}")
+    })
+}
+
+fungsi mulai_catatan_app() {
+    pasang_gaya_catatan()
+    variabel catatan_sig = dom.sinyal([])
+    variabel info_sig = dom.sinyal("Memuat catatan...")
+
+    variabel input_isi = dom.buat("input", {
+        "placeholder": "Tulis catatan baru...",
+        "gaya": { "bantalan": "10px", "radius_sudut": "10px", "latar": "#020617", "warna": "#F8FAFC", "garis_tepi": "1px solid #334155", "fleks": 1 },
+    })
+
+    variabel wadah_list = dom.buat("div", { "gaya": { "tampilan": "fleks", "arah_fleks": "kolom", "celah": "10px" } })
+    dom.ikat_daftar(wadah_list, catatan_sig, fungsi(item) {
+        kembali dom.buat("div", { "kelas": "kartu-catatan" },
+        dom.buat("span", f"#{item.id}: {item.isi}"),
+        dom.buat("button", {
+            "kelas": "btn-utama",
+            "saat_klik": fungsi() {
+                dom.ambil_api(f"/api/catatan/{item.id}", { "metode": "DELETE" }).lalu(fungsi() {
+                    muat_daftar_api(catatan_sig, info_sig)
+                })
+            },
+        }, "Hapus")
+        )
+    })
+
+    variabel btn_simpan = dom.buat("button", {
+        "kelas": "btn-utama",
+        "saat_klik": fungsi() {
+            variabel isi = input_isi.nilai().bersih()
+            jika isi == "" { kembali }
+            dom.ambil_api("/api/catatan", {
+                "metode": "POST",
+                "json": { "isi": isi },
+            }).lalu(fungsi() {
+                input_isi.nilai("")
+                muat_daftar_api(catatan_sig, info_sig)
+            })
+        },
+    }, "Simpan Catatan")
+
+    dom.pilih("#akar").pasang(
+    dom.buat("main", { "kelas": "kotak-utama" },
+    dom.buat("h1", "Catatan Full-Stack EvernightLanguage"),
+    dom.buat("p", info_sig),
+    dom.buat("div", { "gaya": { "tampilan": "fleks", "celah": "10px" } }, input_isi, btn_simpan),
+    wadah_list
+    )
+    )
+    muat_daftar_api(catatan_sig, info_sig)
+}
+
+mulai_catatan_app()

@@ -92,12 +92,183 @@ fn stdlib_module_members(module: &str) -> Option<&'static [&'static str]> {
             "bolean",
             "daftar",
             "kamus",
+            "panjang",
         ]),
         _ => None,
     }
 }
 
 impl Compiler {
+    pub(crate) fn emit_bind_variable(
+        &mut self,
+        name: &str,
+        is_const: bool,
+        is_global_scope: bool,
+        line: usize,
+    ) -> Result<(), EvernightError> {
+        if is_global_scope {
+            let name_idx = self
+                .current_chunk_mut()
+                .add_constant(Value::Teks(name.to_string()));
+            if is_const {
+                self.emit_u8(OpCode::DeklarasiKonstantaGlobal as u8, line);
+            } else {
+                self.emit_u8(OpCode::SimpanGlobalNama as u8, line);
+            }
+            self.emit_u16(name_idx, line);
+        } else {
+            let cur_depth = self.state().scope_depth;
+            let already_const = self
+                .state()
+                .locals
+                .iter()
+                .rev()
+                .any(|l| l.name == name && l.scope_depth == cur_depth && l.is_const);
+            if already_const {
+                return Err(EvernightError::bahaya(
+                    "VARIABLE",
+                    line,
+                    0,
+                    format!("Tidak dapat mengubah nilai konstanta 'tetap' '{}'!", name),
+                ));
+            }
+            let slot = self.define_local(name.to_string(), line, is_const);
+            self.emit_u8(OpCode::SimpanLokal as u8, line);
+            self.emit_u16(slot as u16, line);
+        }
+        Ok(())
+    }
+
+    /// Konsumsi nilai teratas di stack dan ikat ke seluruh nama dalam `pattern`.
+    pub(crate) fn compile_pattern_bind(
+        &mut self,
+        pattern: &Pattern,
+        is_const: bool,
+        is_global_scope: bool,
+        line: usize,
+    ) -> Result<(), EvernightError> {
+        match pattern {
+            Pattern::Wildcard => {
+                self.emit_u8(OpCode::Pop as u8, line);
+                Ok(())
+            }
+            Pattern::Ident(name) => self.emit_bind_variable(name, is_const, is_global_scope, line),
+            Pattern::Daftar {
+                items,
+                rest,
+                line: pat_line,
+            } => {
+                let l = *pat_line;
+                let required_len = items
+                    .iter()
+                    .rposition(|it| it.default.is_none())
+                    .map_or(0, |i| i + 1);
+                self.emit_u8(OpCode::CekDaftarMinimal as u8, l);
+                self.emit_u16(required_len as u16, l);
+
+                let tmp_slot = self.define_local("(pola_daftar)".to_string(), l, false);
+                self.mark_used("(pola_daftar)");
+                self.emit_u8(OpCode::SimpanLokal as u8, l);
+                self.emit_u16(tmp_slot as u16, l);
+
+                for (idx, item) in items.iter().enumerate() {
+                    self.emit_u8(OpCode::AmbilLokal as u8, l);
+                    self.emit_u16(tmp_slot as u16, l);
+                    self.emit_constant(Value::Angka(idx as f64), l);
+                    self.emit_u8(OpCode::AmbilIndeksAtauKosong as u8, l);
+
+                    if let Some(def_expr) = &item.default {
+                        let jump_ok = self.emit_jump(OpCode::LompatJikaBukanKosong as u8, l);
+                        self.emit_u8(OpCode::Pop as u8, l);
+                        self.compile_expression(def_expr)?;
+                        self.patch_jump(jump_ok);
+                    }
+
+                    self.compile_pattern_bind(&item.pattern, is_const, is_global_scope, l)?;
+                }
+
+                if let Some(rest_name) = rest {
+                    if rest_name != "_" {
+                        self.emit_u8(OpCode::AmbilLokal as u8, l);
+                        self.emit_u16(tmp_slot as u16, l);
+                        self.emit_constant(Value::Angka(items.len() as f64), l);
+                        self.emit_constant(Value::Kosong, l);
+                        self.emit_constant(Value::Kosong, l);
+                        self.emit_u8(OpCode::AmbilIris as u8, l);
+                        self.emit_bind_variable(rest_name, is_const, is_global_scope, l)?;
+                    }
+                }
+
+                // Kosongkan referensi di slot temporer agar Rc cepat dilepas.
+                self.emit_constant(Value::Kosong, l);
+                self.emit_u8(OpCode::SimpanLokal as u8, l);
+                self.emit_u16(tmp_slot as u16, l);
+                Ok(())
+            }
+            Pattern::Kamus {
+                entries,
+                rest,
+                line: pat_line,
+            } => {
+                let l = *pat_line;
+                let tmp_slot = self.define_local("(pola_kamus)".to_string(), l, false);
+                self.mark_used("(pola_kamus)");
+                self.emit_u8(OpCode::SimpanLokal as u8, l);
+                self.emit_u16(tmp_slot as u16, l);
+
+                // Validasi awal bahwa nilai target bertipe Kamus (bukan teks/angka/daftar).
+                self.emit_u8(OpCode::AmbilLokal as u8, l);
+                self.emit_u16(tmp_slot as u16, l);
+                self.emit_u8(OpCode::KamusSisa as u8, l);
+                self.emit_u16(0, l);
+                self.emit_u8(OpCode::Pop as u8, l);
+
+                for entry in entries {
+                    if let Some(def_expr) = &entry.default {
+                        self.emit_constant(Value::Teks(entry.key.clone()), l);
+                        self.emit_u8(OpCode::AmbilLokal as u8, l);
+                        self.emit_u16(tmp_slot as u16, l);
+                        self.emit_u8(OpCode::Dalam as u8, l);
+                        let jump_ada = self.emit_jump(OpCode::LompatJikaBenar as u8, l);
+                        self.compile_expression(def_expr)?;
+                        let jump_selesai = self.emit_jump(OpCode::Lompat as u8, l);
+
+                        self.patch_jump(jump_ada);
+                        self.emit_u8(OpCode::AmbilLokal as u8, l);
+                        self.emit_u16(tmp_slot as u16, l);
+                        self.emit_constant(Value::Teks(entry.key.clone()), l);
+                        self.emit_u8(OpCode::AmbilKunci as u8, l);
+                        self.patch_jump(jump_selesai);
+                    } else {
+                        self.emit_u8(OpCode::AmbilLokal as u8, l);
+                        self.emit_u16(tmp_slot as u16, l);
+                        self.emit_constant(Value::Teks(entry.key.clone()), l);
+                        self.emit_u8(OpCode::AmbilKunci as u8, l);
+                    }
+                    self.compile_pattern_bind(&entry.binding, is_const, is_global_scope, l)?;
+                }
+
+                if let Some(rest_name) = rest {
+                    if rest_name != "_" {
+                        self.emit_u8(OpCode::AmbilLokal as u8, l);
+                        self.emit_u16(tmp_slot as u16, l);
+                        for entry in entries {
+                            self.emit_constant(Value::Teks(entry.key.clone()), l);
+                        }
+                        self.emit_u8(OpCode::KamusSisa as u8, l);
+                        self.emit_u16(entries.len() as u16, l);
+                        self.emit_bind_variable(rest_name, is_const, is_global_scope, l)?;
+                    }
+                }
+
+                self.emit_constant(Value::Kosong, l);
+                self.emit_u8(OpCode::SimpanLokal as u8, l);
+                self.emit_u16(tmp_slot as u16, l);
+                Ok(())
+            }
+        }
+    }
+
     pub(crate) fn compile_statement(&mut self, stmt: &Statement) -> Result<(), EvernightError> {
         match stmt {
             Statement::VarDecl {
@@ -111,35 +282,25 @@ impl Compiler {
                 } else {
                     self.emit_constant(Value::Kosong, *line);
                 }
-                if self.states.len() == 1 && self.state().scope_depth == 0 {
-                    let name_idx = self
-                        .current_chunk_mut()
-                        .add_constant(Value::Teks(name.clone()));
-                    if *is_const {
-                        self.emit_u8(OpCode::DeklarasiKonstantaGlobal as u8, *line);
-                    } else {
-                        self.emit_u8(OpCode::SimpanGlobalNama as u8, *line);
-                    }
-                    self.emit_u16(name_idx, *line);
+                let is_global_scope = self.states.len() == 1 && self.state().scope_depth == 0;
+                self.emit_bind_variable(name, *is_const, is_global_scope, *line)
+            }
+            Statement::DestructureDecl {
+                pattern,
+                init,
+                is_const,
+                line,
+            } => {
+                self.compile_expression(init)?;
+                let is_global_scope = self.states.len() == 1 && self.state().scope_depth == 0;
+                if is_global_scope {
+                    let temp_scope = self.state().locals.len();
+                    self.state_mut().scope_depth += 1;
+                    self.compile_pattern_bind(pattern, *is_const, true, *line)?;
+                    self.pop_locals_until(temp_scope, *line);
+                    self.state_mut().scope_depth -= 1;
                 } else {
-                    let cur_depth = self.state().scope_depth;
-                    let already_const = self
-                        .state()
-                        .locals
-                        .iter()
-                        .rev()
-                        .any(|l| l.name == *name && l.scope_depth == cur_depth && l.is_const);
-                    if already_const {
-                        return Err(EvernightError::bahaya(
-                            "VARIABLE",
-                            *line,
-                            0,
-                            format!("Tidak dapat mengubah nilai konstanta 'tetap' '{}'!", name),
-                        ));
-                    }
-                    let slot = self.define_local(name.clone(), *line, *is_const);
-                    self.emit_u8(OpCode::SimpanLokal as u8, *line);
-                    self.emit_u16(slot as u16, *line);
+                    self.compile_pattern_bind(pattern, *is_const, false, *line)?;
                 }
                 Ok(())
             }
@@ -246,7 +407,7 @@ impl Compiler {
                 Ok(())
             }
             Statement::ForStatement {
-                var_name,
+                binding,
                 iter,
                 body,
                 line,
@@ -278,11 +439,9 @@ impl Compiler {
                     });
 
                     self.state_mut().scope_depth += 1;
-                    let var_slot = self.define_local(var_name.clone(), *line, false);
                     self.emit_u8(OpCode::AmbilLokal as u8, *line);
                     self.emit_u16(counter_slot as u16, *line);
-                    self.emit_u8(OpCode::SimpanLokal as u8, *line);
-                    self.emit_u16(var_slot as u16, *line);
+                    self.compile_pattern_bind(binding, false, false, *line)?;
 
                     self.compile_statement_list(&body.statements, *line)?;
                     self.pop_locals_until(body_scope, *line);
@@ -350,14 +509,12 @@ impl Compiler {
                     });
 
                     self.state_mut().scope_depth += 1;
-                    let slot = self.define_local(var_name.clone(), *line, false);
                     self.emit_u8(OpCode::AmbilLokal as u8, *line);
                     self.emit_u16(tmp as u16, *line);
                     self.emit_u8(OpCode::AmbilLokal as u8, *line);
                     self.emit_u16(idx as u16, *line);
                     self.emit_u8(OpCode::AmbilIndeks as u8, *line);
-                    self.emit_u8(OpCode::SimpanLokal as u8, *line);
-                    self.emit_u16(slot as u16, *line);
+                    self.compile_pattern_bind(binding, false, false, *line)?;
 
                     self.compile_statement_list(&body.statements, *line)?;
                     self.pop_locals_until(body_scope, *line);
@@ -659,7 +816,7 @@ impl Compiler {
                     "konsol" | "string" | "matematika" | "daftar" | "kamus" | "sistem"
                     | "utilitas" => {}
                     _ => {
-                        // Modul berkas — di-resolve di VM (lazy-load + cache).
+                        // Modul berkas, `matra`, dan `json` — di-resolve di VM (lazy-load + cache).
                         let mount = alias.clone().unwrap_or_else(|| {
                             let base = module.rsplit(['/', '\\']).next().unwrap_or(module);
                             base.strip_suffix(".eve").unwrap_or(base).to_string()

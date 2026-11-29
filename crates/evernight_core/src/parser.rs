@@ -4,6 +4,8 @@ use crate::token::{Token, TokenType};
 
 const MAX_RECURSION_DEPTH: usize = 64;
 
+type BracketParts = (bool, Option<Expr>, Option<Expr>, Option<Expr>);
+
 pub struct Parser {
     tokens: Vec<Token>,
     current: usize,
@@ -102,16 +104,29 @@ impl Parser {
         let line = self.previous().line;
         let col = self.previous().column;
 
+        if self.check(&TokenType::SikuBuka) || self.check(&TokenType::KurawalBuka) {
+            let pattern = self.parse_pattern()?;
+            self.consume(
+                &TokenType::Sama,
+                "Deklarasi destructuring wajib memiliki '=' dan ekspresi nilai awal!",
+            )?;
+            let init = self.expression()?;
+            return Ok(Statement::DestructureDecl {
+                pattern,
+                init,
+                is_const,
+                line,
+            });
+        }
+
         let name = match self.advance().token_type {
             TokenType::Identifier(name) => name,
-            _ => {
-                return Err(EvernightError::bahaya(
-                    "SYNTAX",
-                    line,
-                    col,
-                    "Diharapkan nama pengenal setelah kata kunci deklarasi!",
-                ))
-            }
+            _ => return Err(EvernightError::bahaya(
+                "SYNTAX",
+                line,
+                col,
+                "Diharapkan nama pengenal atau pola destructuring setelah kata kunci deklarasi!",
+            )),
         };
 
         let init = if self.match_token(&TokenType::Sama) {
@@ -134,6 +149,179 @@ impl Parser {
             is_const,
             line,
         })
+    }
+
+    fn parse_pattern(&mut self) -> Result<Pattern, EvernightError> {
+        self.enter_depth()?;
+        let res = self.parse_pattern_inner();
+        self.leave_depth();
+        res
+    }
+
+    fn parse_pattern_inner(&mut self) -> Result<Pattern, EvernightError> {
+        let line = self.peek().line;
+        let col = self.peek().column;
+
+        if self.match_token(&TokenType::SikuBuka) {
+            let mut items = Vec::new();
+            let mut rest = None;
+
+            if !self.check(&TokenType::SikuTutup) {
+                loop {
+                    if self.check(&TokenType::SikuTutup) {
+                        break;
+                    }
+                    if self.match_token(&TokenType::TitikTiga) {
+                        let rest_tok = self.advance();
+                        let rest_name = match rest_tok.token_type {
+                            TokenType::Identifier(name) => name,
+                            TokenType::Wildcard => "_".to_string(),
+                            _ => return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                rest_tok.line,
+                                rest_tok.column,
+                                "Diharapkan nama pengenal setelah '...' pada destructuring daftar!",
+                            )),
+                        };
+                        rest = Some(rest_name);
+                        self.match_token(&TokenType::Koma);
+                        if !self.check(&TokenType::SikuTutup) {
+                            return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                self.peek().line,
+                                self.peek().column,
+                                "Pola sisa '...nama' harus menjadi elemen terakhir dalam destructuring daftar!",
+                            ));
+                        }
+                        break;
+                    }
+
+                    let pattern = self.parse_pattern()?;
+                    let default = if self.match_token(&TokenType::Sama) {
+                        Some(self.expression()?)
+                    } else {
+                        None
+                    };
+                    items.push(ListPatternItem { pattern, default });
+
+                    if !self.match_token(&TokenType::Koma) {
+                        break;
+                    }
+                }
+            }
+
+            self.consume(
+                &TokenType::SikuTutup,
+                "Diharapkan ']' penutup pola destructuring daftar!",
+            )?;
+            Ok(Pattern::Daftar { items, rest, line })
+        } else if self.match_token(&TokenType::KurawalBuka) {
+            let mut entries = Vec::new();
+            let mut rest = None;
+
+            if !self.check(&TokenType::KurawalTutup) {
+                loop {
+                    if self.check(&TokenType::KurawalTutup) {
+                        break;
+                    }
+                    if self.match_token(&TokenType::TitikTiga) {
+                        let rest_tok = self.advance();
+                        let rest_name = match rest_tok.token_type {
+                            TokenType::Identifier(name) => name,
+                            TokenType::Wildcard => "_".to_string(),
+                            _ => return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                rest_tok.line,
+                                rest_tok.column,
+                                "Diharapkan nama pengenal setelah '...' pada destructuring kamus!",
+                            )),
+                        };
+                        rest = Some(rest_name);
+                        self.match_token(&TokenType::Koma);
+                        if !self.check(&TokenType::KurawalTutup) {
+                            return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                self.peek().line,
+                                self.peek().column,
+                                "Pola sisa '...nama' harus menjadi entri terakhir dalam destructuring kamus!",
+                            ));
+                        }
+                        break;
+                    }
+
+                    let (key, key_is_string) = match &self.peek().token_type {
+                        TokenType::Teks(_) => {
+                            let TokenType::Teks(s) = self.advance().token_type else {
+                                unreachable!();
+                            };
+                            (s, true)
+                        }
+                        _ => (
+                            self.parse_property_name(
+                                "Diharapkan nama kunci kamus pada destructuring!",
+                            )?,
+                            false,
+                        ),
+                    };
+
+                    let binding = if self.match_token(&TokenType::TitikDua) {
+                        self.parse_pattern()?
+                    } else if key_is_string {
+                        return Err(EvernightError::bahaya(
+                            "SYNTAX",
+                            line,
+                            col,
+                            format!(
+                                "Kunci teks \"{}\" pada destructuring kamus wajib diikuti ': nama_variabel'!",
+                                key
+                            ),
+                        ));
+                    } else {
+                        Pattern::Ident(key.clone())
+                    };
+
+                    let default = if self.match_token(&TokenType::Sama) {
+                        Some(self.expression()?)
+                    } else {
+                        None
+                    };
+
+                    entries.push(DictPatternEntry {
+                        key,
+                        binding,
+                        default,
+                    });
+
+                    if !self.match_token(&TokenType::Koma) {
+                        break;
+                    }
+                }
+            }
+
+            self.consume(
+                &TokenType::KurawalTutup,
+                "Diharapkan '}' penutup pola destructuring kamus!",
+            )?;
+            Ok(Pattern::Kamus {
+                entries,
+                rest,
+                line,
+            })
+        } else if self.match_token(&TokenType::Wildcard) {
+            Ok(Pattern::Wildcard)
+        } else if let TokenType::Identifier(_) = &self.peek().token_type {
+            let TokenType::Identifier(name) = self.advance().token_type else {
+                unreachable!();
+            };
+            Ok(Pattern::Ident(name))
+        } else {
+            Err(EvernightError::bahaya(
+                "SYNTAX",
+                line,
+                col,
+                "Diharapkan nama variabel atau pola destructuring!",
+            ))
+        }
     }
 
     fn func_declaration(&mut self) -> Result<Statement, EvernightError> {
@@ -180,15 +368,7 @@ impl Parser {
                 line,
             };
             self.advance();
-            let mut args = Vec::new();
-            if !self.check(&TokenType::KurungTutup) {
-                loop {
-                    args.push(self.expression()?);
-                    if !self.match_token(&TokenType::Koma) {
-                        break;
-                    }
-                }
-            }
+            let args = self.parse_call_args()?;
             self.consume(
                 &TokenType::KurungTutup,
                 "Diharapkan ')' setelah argumen hapus!",
@@ -220,10 +400,21 @@ impl Parser {
     fn parameter_list(&mut self) -> Result<Vec<Param>, EvernightError> {
         let mut params = Vec::new();
         let mut seen_default = false;
+        let mut seen_variadic = false;
         let mut seen_names = std::collections::HashSet::new();
 
         if !self.check(&TokenType::KurungTutup) {
             loop {
+                if seen_variadic {
+                    return Err(EvernightError::bahaya(
+                        "SYNTAX",
+                        self.peek().line,
+                        self.peek().column,
+                        "Parameter variadic '...nama' harus berada di posisi paling akhir!",
+                    ));
+                }
+
+                let is_variadic = self.match_token(&TokenType::TitikTiga);
                 let tok = self.advance();
                 let line = tok.line;
                 let col = tok.column;
@@ -248,25 +439,49 @@ impl Parser {
                     ));
                 }
 
-                let default = if self.match_token(&TokenType::Sama) {
-                    seen_default = true;
-                    Some(self.expression()?)
-                } else {
-                    if seen_default {
+                if is_variadic {
+                    if self.check(&TokenType::Sama) {
                         return Err(EvernightError::bahaya(
                             "SYNTAX",
-                            line,
-                            col,
+                            self.peek().line,
+                            self.peek().column,
                             format!(
-                                "Parameter wajib '{}' tidak boleh muncul setelah parameter dengan nilai default!",
+                                "Parameter variadic '...{}' tidak boleh memiliki nilai default!",
                                 name
                             ),
                         ));
                     }
-                    None
-                };
+                    seen_variadic = true;
+                    params.push(Param {
+                        name,
+                        default: None,
+                        is_variadic: true,
+                    });
+                } else {
+                    let default = if self.match_token(&TokenType::Sama) {
+                        seen_default = true;
+                        Some(self.expression()?)
+                    } else {
+                        if seen_default {
+                            return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                line,
+                                col,
+                                format!(
+                                    "Parameter wajib '{}' tidak boleh muncul setelah parameter dengan nilai default!",
+                                    name
+                                ),
+                            ));
+                        }
+                        None
+                    };
 
-                params.push(Param { name, default });
+                    params.push(Param {
+                        name,
+                        default,
+                        is_variadic: false,
+                    });
+                }
 
                 if !self.match_token(&TokenType::Koma) {
                     break;
@@ -280,6 +495,10 @@ impl Parser {
     fn if_statement(&mut self) -> Result<Statement, EvernightError> {
         let line = self.previous().line;
         let condition = self.expression()?;
+        if matches!(&self.peek().token_type, TokenType::Identifier(s) if s == "maka") {
+            let expr = self.parse_if_expr_maka(Box::new(condition), line)?;
+            return Ok(Statement::ExprStatement { expr, line });
+        }
         let then_branch = self.block()?;
 
         let mut elif_branches = Vec::new();
@@ -360,46 +579,51 @@ impl Parser {
         })
     }
 
-    fn for_statement(&mut self) -> Result<Statement, EvernightError> {
-        let line = self.previous().line;
-        let col = self.previous().column;
-
-        let var_name = match self.advance().token_type {
-            TokenType::Identifier(name) => name,
-            _ => {
+    fn parse_for_iter(
+        &mut self,
+        binding: &Pattern,
+        line: usize,
+        col: usize,
+    ) -> Result<ForIter, EvernightError> {
+        if self.match_token(&TokenType::Dari) {
+            if !matches!(binding, Pattern::Ident(_) | Pattern::Wildcard) {
                 return Err(EvernightError::bahaya(
                     "SYNTAX",
                     line,
                     col,
-                    "Diharapkan nama variabel loop setelah 'untuk'!",
-                ))
+                    "Perulangan rentang 'dari ... sampai ...' hanya mendukung satu nama variabel atau '_'!",
+                ));
             }
-        };
-
-        let iter = if self.match_token(&TokenType::Dari) {
             let start = self.expression()?;
             self.consume(
                 &TokenType::Sampai,
                 "Diharapkan 'sampai' setelah batas awal loop!",
             )?;
             let end = self.expression()?;
-            ForIter::Range { start, end }
+            Ok(ForIter::Range { start, end })
         } else if self.match_token(&TokenType::Dalam) {
             let col_expr = self.expression()?;
-            ForIter::Collection(col_expr)
+            Ok(ForIter::Collection(col_expr))
         } else {
-            return Err(EvernightError::bahaya(
+            Err(EvernightError::bahaya(
                 "SYNTAX",
                 self.peek().line,
                 self.peek().column,
                 "Diharapkan 'dari ... sampai ...' atau 'dalam ...' pada loop 'untuk'!",
-            ));
-        };
+            ))
+        }
+    }
 
+    fn for_statement(&mut self) -> Result<Statement, EvernightError> {
+        let line = self.previous().line;
+        let col = self.previous().column;
+
+        let binding = self.parse_pattern()?;
+        let iter = self.parse_for_iter(&binding, line, col)?;
         let body = self.block()?;
 
         Ok(Statement::ForStatement {
-            var_name,
+            binding,
             iter,
             body,
             line,
@@ -685,7 +909,7 @@ impl Parser {
     }
 
     fn assignment_inner(&mut self) -> Result<Expr, EvernightError> {
-        let expr = self.logical_or()?;
+        let expr = self.null_coalesce()?;
 
         if self.match_token(&TokenType::Sama) {
             let line = self.previous().line;
@@ -737,6 +961,22 @@ impl Parser {
         Ok(expr)
     }
 
+    fn null_coalesce(&mut self) -> Result<Expr, EvernightError> {
+        let mut expr = self.logical_or()?;
+
+        while self.match_token(&TokenType::TanyaTanya) {
+            let line = self.previous().line;
+            let right = self.logical_or()?;
+            expr = Expr::NullCoalesce {
+                left: Box::new(expr),
+                right: Box::new(right),
+                line,
+            };
+        }
+
+        Ok(expr)
+    }
+
     fn logical_or(&mut self) -> Result<Expr, EvernightError> {
         let mut expr = self.logical_and()?;
 
@@ -774,26 +1014,28 @@ impl Parser {
     fn equality(&mut self) -> Result<Expr, EvernightError> {
         let mut expr = self.relational()?;
 
-        while self.match_token(&TokenType::SamaSama) || self.match_token(&TokenType::SamaDengan) {
-            let line = self.previous().line;
-            let right = self.relational()?;
-            expr = Expr::Binary {
-                left: Box::new(expr),
-                op: BinaryOp::SamaDengan,
-                right: Box::new(right),
-                line,
-            };
-        }
-
-        while self.match_token(&TokenType::SeruSama) {
-            let line = self.previous().line;
-            let right = self.relational()?;
-            expr = Expr::Binary {
-                left: Box::new(expr),
-                op: BinaryOp::TidakSama,
-                right: Box::new(right),
-                line,
-            };
+        loop {
+            if self.match_token(&TokenType::SamaSama) || self.match_token(&TokenType::SamaDengan) {
+                let line = self.previous().line;
+                let right = self.relational()?;
+                expr = Expr::Binary {
+                    left: Box::new(expr),
+                    op: BinaryOp::SamaDengan,
+                    right: Box::new(right),
+                    line,
+                };
+            } else if self.match_token(&TokenType::SeruSama) {
+                let line = self.previous().line;
+                let right = self.relational()?;
+                expr = Expr::Binary {
+                    left: Box::new(expr),
+                    op: BinaryOp::TidakSama,
+                    right: Box::new(right),
+                    line,
+                };
+            } else {
+                break;
+            }
         }
 
         Ok(expr)
@@ -849,6 +1091,22 @@ impl Parser {
                 expr = Expr::Binary {
                     left: Box::new(expr),
                     op: BinaryOp::Dalam,
+                    right: Box::new(right),
+                    line,
+                };
+            } else if self.check(&TokenType::Bukan)
+                && self
+                    .tokens
+                    .get(self.current + 1)
+                    .is_some_and(|t| t.token_type == TokenType::Dalam)
+            {
+                let line = self.peek().line;
+                self.advance(); // bukan
+                self.advance(); // dalam
+                let right = self.addition()?;
+                expr = Expr::Binary {
+                    left: Box::new(expr),
+                    op: BinaryOp::BukanDalam,
                     right: Box::new(right),
                     line,
                 };
@@ -982,116 +1240,324 @@ impl Parser {
         self.postfix()
     }
 
+    fn parse_call_args(&mut self) -> Result<Vec<CallArg>, EvernightError> {
+        let mut args = Vec::new();
+        if !self.check(&TokenType::KurungTutup) {
+            loop {
+                if self.check(&TokenType::KurungTutup) {
+                    break;
+                }
+                if self.match_token(&TokenType::TitikTiga) {
+                    args.push(CallArg::Spread(self.expression()?));
+                } else {
+                    args.push(CallArg::Positional(self.expression()?));
+                }
+                if !self.match_token(&TokenType::Koma) {
+                    break;
+                }
+            }
+        }
+        Ok(args)
+    }
+
+    fn parse_property_name(&mut self, msg: &str) -> Result<String, EvernightError> {
+        let tok = self.advance();
+        match tok.token_type {
+            TokenType::Identifier(name) => Ok(name),
+            TokenType::Hapus
+            | TokenType::Dalam
+            | TokenType::Dari
+            | TokenType::Sampai
+            | TokenType::Untuk
+            | TokenType::Baca
+            | TokenType::Cetak
+            | TokenType::Benar
+            | TokenType::Salah
+            | TokenType::Kosong
+            | TokenType::Lanjut
+            | TokenType::Berhenti
+            | TokenType::Bawaan
+            | TokenType::Kasus
+            | TokenType::Dan
+            | TokenType::Atau
+            | TokenType::Bukan
+            | TokenType::SamaDengan
+            | TokenType::LebihDari
+            | TokenType::KurangDari
+            | TokenType::Impor
+            | TokenType::Sebagai
+            | TokenType::Coba
+            | TokenType::Tangkap
+            | TokenType::Akhirnya
+            | TokenType::Lempar
+            | TokenType::Pastikan
+            | TokenType::Jika
+            | TokenType::Lainnya
+            | TokenType::LainnyaJika
+            | TokenType::Selama
+            | TokenType::Cocok
+            | TokenType::Fungsi
+            | TokenType::Kembali
+            | TokenType::Variabel
+            | TokenType::Tetap => Ok(tok.lexeme),
+            _ => Err(EvernightError::bahaya("SYNTAX", tok.line, tok.column, msg)),
+        }
+    }
+
+    fn parse_index_or_slice_parts(&mut self) -> Result<BracketParts, EvernightError> {
+        if self.match_token(&TokenType::TitikDua) {
+            let mut end = None;
+            let mut step = None;
+            if !self.check(&TokenType::SikuTutup) && !self.check(&TokenType::TitikDua) {
+                end = Some(self.expression()?);
+            }
+            if self.match_token(&TokenType::TitikDua) && !self.check(&TokenType::SikuTutup) {
+                step = Some(self.expression()?);
+            }
+            self.consume(
+                &TokenType::SikuTutup,
+                "Diharapkan ']' penutup pengindeksan!",
+            )?;
+            Ok((true, None, end, step))
+        } else {
+            let first = self.expression()?;
+            if self.match_token(&TokenType::TitikDua) {
+                let mut end = None;
+                let mut step = None;
+                if !self.check(&TokenType::SikuTutup) && !self.check(&TokenType::TitikDua) {
+                    end = Some(self.expression()?);
+                }
+                if self.match_token(&TokenType::TitikDua) && !self.check(&TokenType::SikuTutup) {
+                    step = Some(self.expression()?);
+                }
+                self.consume(
+                    &TokenType::SikuTutup,
+                    "Diharapkan ']' penutup pengindeksan!",
+                )?;
+                Ok((true, Some(first), end, step))
+            } else {
+                self.consume(
+                    &TokenType::SikuTutup,
+                    "Diharapkan ']' penutup pengindeksan!",
+                )?;
+                Ok((false, Some(first), None, None))
+            }
+        }
+    }
+
+    fn append_optional_step(expr: Expr, step: OptionalStep) -> Expr {
+        match expr {
+            Expr::OptionalChain {
+                base,
+                mut steps,
+                line,
+            } => {
+                steps.push(step);
+                Expr::OptionalChain { base, steps, line }
+            }
+            other => {
+                let line = step.line;
+                Expr::OptionalChain {
+                    base: Box::new(other),
+                    steps: vec![step],
+                    line,
+                }
+            }
+        }
+    }
+
     fn postfix(&mut self) -> Result<Expr, EvernightError> {
         let mut expr = self.primary()?;
 
         loop {
-            if self.match_token(&TokenType::KurungBuka) {
+            if self.match_token(&TokenType::TanyaTitik) {
                 let line = self.previous().line;
-                let mut args = Vec::new();
-                if !self.check(&TokenType::KurungTutup) {
-                    loop {
-                        args.push(self.expression()?);
-                        if !self.match_token(&TokenType::Koma) {
-                            break;
+                let kind = if self.match_token(&TokenType::SikuBuka) {
+                    let (is_slice, start, end, step) = self.parse_index_or_slice_parts()?;
+                    if is_slice {
+                        OptionalKind::Slice {
+                            start: start.map(Box::new),
+                            end: end.map(Box::new),
+                            step: step.map(Box::new),
                         }
+                    } else {
+                        OptionalKind::Index(start.unwrap())
                     }
-                }
-                self.consume(&TokenType::KurungTutup, "Diharapkan ')' setelah argumen!")?;
-                expr = Expr::Call {
-                    callee: Box::new(expr),
-                    args,
-                    line,
+                } else if self.match_token(&TokenType::KurungBuka) {
+                    let args = self.parse_call_args()?;
+                    self.consume(&TokenType::KurungTutup, "Diharapkan ')' setelah argumen!")?;
+                    OptionalKind::Call(args)
+                } else {
+                    let name =
+                        self.parse_property_name("Diharapkan nama properti setelah '?.'!")?;
+                    OptionalKind::Property(name)
                 };
+                expr = Self::append_optional_step(
+                    expr,
+                    OptionalStep {
+                        is_optional: true,
+                        kind,
+                        line,
+                    },
+                );
+            } else if self.match_token(&TokenType::KurungBuka) {
+                let line = self.previous().line;
+                let args = self.parse_call_args()?;
+                self.consume(&TokenType::KurungTutup, "Diharapkan ')' setelah argumen!")?;
+                if matches!(expr, Expr::OptionalChain { .. }) {
+                    expr = Self::append_optional_step(
+                        expr,
+                        OptionalStep {
+                            is_optional: false,
+                            kind: OptionalKind::Call(args),
+                            line,
+                        },
+                    );
+                } else {
+                    expr = Expr::Call {
+                        callee: Box::new(expr),
+                        args,
+                        line,
+                    };
+                }
             } else if self.match_token(&TokenType::SikuBuka) {
                 let line = self.previous().line;
-
-                if self.match_token(&TokenType::TitikDua) {
-                    let mut end = None;
-                    let mut step = None;
-
-                    if !self.check(&TokenType::SikuTutup) && !self.check(&TokenType::TitikDua) {
-                        end = Some(Box::new(self.expression()?));
-                    }
-                    if self.match_token(&TokenType::TitikDua) && !self.check(&TokenType::SikuTutup)
-                    {
-                        step = Some(Box::new(self.expression()?));
-                    }
-
-                    self.consume(
-                        &TokenType::SikuTutup,
-                        "Diharapkan ']' penutup pengindeksan!",
-                    )?;
+                let (is_slice, start, end, step) = self.parse_index_or_slice_parts()?;
+                if matches!(expr, Expr::OptionalChain { .. }) {
+                    let kind = if is_slice {
+                        OptionalKind::Slice {
+                            start: start.map(Box::new),
+                            end: end.map(Box::new),
+                            step: step.map(Box::new),
+                        }
+                    } else {
+                        OptionalKind::Index(start.unwrap())
+                    };
+                    expr = Self::append_optional_step(
+                        expr,
+                        OptionalStep {
+                            is_optional: false,
+                            kind,
+                            line,
+                        },
+                    );
+                } else if is_slice {
                     expr = Expr::Slice {
                         target: Box::new(expr),
-                        start: None,
-                        end,
-                        step,
+                        start: start.map(Box::new),
+                        end: end.map(Box::new),
+                        step: step.map(Box::new),
                         line,
                     };
                 } else {
-                    let first = self.expression()?;
-
-                    if self.match_token(&TokenType::TitikDua) {
-                        let mut end = None;
-                        let mut step = None;
-
-                        if !self.check(&TokenType::SikuTutup) && !self.check(&TokenType::TitikDua) {
-                            end = Some(Box::new(self.expression()?));
-                        }
-                        if self.match_token(&TokenType::TitikDua)
-                            && !self.check(&TokenType::SikuTutup)
-                        {
-                            step = Some(Box::new(self.expression()?));
-                        }
-
-                        self.consume(
-                            &TokenType::SikuTutup,
-                            "Diharapkan ']' penutup pengindeksan!",
-                        )?;
-                        expr = Expr::Slice {
-                            target: Box::new(expr),
-                            start: Some(Box::new(first)),
-                            end,
-                            step,
-                            line,
-                        };
-                    } else {
-                        self.consume(
-                            &TokenType::SikuTutup,
-                            "Diharapkan ']' penutup pengindeksan!",
-                        )?;
-                        expr = Expr::Index {
-                            target: Box::new(expr),
-                            index: Box::new(first),
-                            line,
-                        };
-                    }
+                    expr = Expr::Index {
+                        target: Box::new(expr),
+                        index: Box::new(start.unwrap()),
+                        line,
+                    };
                 }
             } else if self.match_token(&TokenType::Titik) {
                 let line = self.previous().line;
-                let name = match self.advance().token_type {
-                    TokenType::Identifier(name) => name,
-                    _ => {
-                        return Err(EvernightError::bahaya(
-                            "SYNTAX",
+                let name = self.parse_property_name("Diharapkan nama properti setelah '.'!")?;
+                if matches!(expr, Expr::OptionalChain { .. }) {
+                    expr = Self::append_optional_step(
+                        expr,
+                        OptionalStep {
+                            is_optional: false,
+                            kind: OptionalKind::Property(name),
                             line,
-                            self.previous().column,
-                            "Diharapkan nama properti setelah '.'!",
-                        ))
-                    }
-                };
-                expr = Expr::Property {
-                    target: Box::new(expr),
-                    name,
-                    line,
-                };
+                        },
+                    );
+                } else {
+                    expr = Expr::Property {
+                        target: Box::new(expr),
+                        name,
+                        line,
+                    };
+                }
             } else {
                 break;
             }
         }
 
         Ok(expr)
+    }
+
+    fn parse_if_expr(&mut self, line: usize) -> Result<Expr, EvernightError> {
+        let condition = Box::new(self.expression()?);
+
+        if self.check(&TokenType::KurawalBuka) {
+            let then_branch = IfBranch::Block(self.block()?);
+            let mut elif_branches = Vec::new();
+            while self.match_token(&TokenType::LainnyaJika) {
+                let elif_cond = self.expression()?;
+                let elif_body = IfBranch::Block(self.block()?);
+                elif_branches.push((elif_cond, elif_body));
+            }
+            self.consume(
+                &TokenType::Lainnya,
+                "Ekspresi 'jika' wajib memiliki cabang 'lainnya'!",
+            )?;
+            let else_branch = IfBranch::Block(self.block()?);
+            Ok(Expr::IfExpr {
+                condition,
+                then_branch,
+                elif_branches,
+                else_branch,
+                line,
+            })
+        } else if matches!(
+            &self.peek().token_type,
+            TokenType::Identifier(s) if s == "maka"
+        ) {
+            self.parse_if_expr_maka(condition, line)
+        } else {
+            Err(EvernightError::bahaya(
+                "SYNTAX",
+                self.peek().line,
+                self.peek().column,
+                "Diharapkan '{' atau 'maka' pada ekspresi 'jika'!",
+            ))
+        }
+    }
+
+    fn parse_if_expr_maka(
+        &mut self,
+        condition: Box<Expr>,
+        line: usize,
+    ) -> Result<Expr, EvernightError> {
+        self.advance(); // 'maka'
+        let then_branch = IfBranch::Expr(Box::new(self.expression()?));
+        let mut elif_branches = Vec::new();
+        while self.match_token(&TokenType::LainnyaJika) {
+            let elif_cond = self.expression()?;
+            if !matches!(
+                &self.peek().token_type,
+                TokenType::Identifier(s) if s == "maka"
+            ) {
+                return Err(EvernightError::bahaya(
+                    "SYNTAX",
+                    self.peek().line,
+                    self.peek().column,
+                    "Diharapkan kata kunci 'maka' setelah kondisi 'lainnya_jika'!",
+                ));
+            }
+            self.advance();
+            let elif_expr = IfBranch::Expr(Box::new(self.expression()?));
+            elif_branches.push((elif_cond, elif_expr));
+        }
+        self.consume(
+            &TokenType::Lainnya,
+            "Ekspresi 'jika' wajib memiliki cabang 'lainnya'!",
+        )?;
+        let else_branch = IfBranch::Expr(Box::new(self.expression()?));
+        Ok(Expr::IfExpr {
+            condition,
+            then_branch,
+            elif_branches,
+            else_branch,
+            line,
+        })
     }
 
     fn primary(&mut self) -> Result<Expr, EvernightError> {
@@ -1103,10 +1569,43 @@ impl Parser {
                 value: LiteralValue::Angka(n),
                 line,
             }),
-            TokenType::Teks(s) => Ok(Expr::Literal {
+            TokenType::Teks(s) | TokenType::TeksFormatUtuh(s) => Ok(Expr::Literal {
                 value: LiteralValue::Teks(s),
                 line,
             }),
+            TokenType::TeksFormatMulai(awal) => {
+                let mut parts = Vec::new();
+                if !awal.is_empty() {
+                    parts.push(InterpPart::Teks(awal));
+                }
+                loop {
+                    let expr = self.expression()?;
+                    parts.push(InterpPart::Ekspresi(expr));
+                    let next = self.advance();
+                    match next.token_type {
+                        TokenType::TeksFormatTengah(teks) => {
+                            if !teks.is_empty() {
+                                parts.push(InterpPart::Teks(teks));
+                            }
+                        }
+                        TokenType::TeksFormatAkhir(teks) => {
+                            if !teks.is_empty() {
+                                parts.push(InterpPart::Teks(teks));
+                            }
+                            break;
+                        }
+                        _ => {
+                            return Err(EvernightError::bahaya(
+                                "SYNTAX",
+                                next.line,
+                                next.column,
+                                "Diharapkan penutup '}' pada interpolasi f-string!",
+                            ));
+                        }
+                    }
+                }
+                Ok(Expr::StringInterp { parts, line })
+            }
             TokenType::Benar => Ok(Expr::Literal {
                 value: LiteralValue::Bolean(true),
                 line,
@@ -1132,37 +1631,118 @@ impl Parser {
                 name: "hapus".to_string(),
                 line,
             }),
+            TokenType::Jika => self.parse_if_expr(line),
             TokenType::KurungBuka => {
                 let expr = self.expression()?;
                 self.consume(&TokenType::KurungTutup, "Diharapkan ')' penutup ekspresi!")?;
                 Ok(expr)
             }
             TokenType::SikuBuka => {
+                if self.match_token(&TokenType::SikuTutup) {
+                    return Ok(Expr::ArrayLiteral {
+                        elements: Vec::new(),
+                        line,
+                    });
+                }
+
                 let mut elements = Vec::new();
-                if !self.check(&TokenType::SikuTutup) {
-                    loop {
-                        elements.push(self.expression()?);
-                        if !self.match_token(&TokenType::Koma) {
-                            break;
-                        }
+                if self.match_token(&TokenType::TitikTiga) {
+                    elements.push(ArrayElem::Spread(self.expression()?));
+                } else {
+                    let first = self.expression()?;
+                    if self.match_token(&TokenType::Untuk) {
+                        let col = self.previous().column;
+                        let binding = self.parse_pattern()?;
+                        let iter = self.parse_for_iter(&binding, line, col)?;
+                        let filter = if self.match_token(&TokenType::Jika) {
+                            Some(Box::new(self.expression()?))
+                        } else {
+                            None
+                        };
+                        self.consume(
+                            &TokenType::SikuTutup,
+                            "Diharapkan ']' penutup list comprehension!",
+                        )?;
+                        return Ok(Expr::ListComp {
+                            element: Box::new(first),
+                            binding,
+                            iter: Box::new(iter),
+                            filter,
+                            line,
+                        });
+                    }
+                    elements.push(ArrayElem::Item(first));
+                }
+
+                while self.match_token(&TokenType::Koma) {
+                    if self.check(&TokenType::SikuTutup) {
+                        break;
+                    }
+                    if self.match_token(&TokenType::TitikTiga) {
+                        elements.push(ArrayElem::Spread(self.expression()?));
+                    } else {
+                        elements.push(ArrayElem::Item(self.expression()?));
                     }
                 }
+
                 self.consume(&TokenType::SikuTutup, "Diharapkan ']' penutup daftar!")?;
                 Ok(Expr::ArrayLiteral { elements, line })
             }
             TokenType::KurawalBuka => {
+                if self.match_token(&TokenType::KurawalTutup) {
+                    return Ok(Expr::DictLiteral {
+                        entries: Vec::new(),
+                        line,
+                    });
+                }
+
                 let mut entries = Vec::new();
-                if !self.check(&TokenType::KurawalTutup) {
-                    loop {
+                if self.match_token(&TokenType::TitikTiga) {
+                    entries.push(DictEntry::Spread(self.expression()?));
+                } else {
+                    let first_key = self.expression()?;
+                    self.consume(&TokenType::TitikDua, "Diharapkan ':' setelah kunci kamus!")?;
+                    let first_val = self.expression()?;
+
+                    if self.match_token(&TokenType::Untuk) {
+                        let col = self.previous().column;
+                        let binding = self.parse_pattern()?;
+                        let iter = self.parse_for_iter(&binding, line, col)?;
+                        let filter = if self.match_token(&TokenType::Jika) {
+                            Some(Box::new(self.expression()?))
+                        } else {
+                            None
+                        };
+                        self.consume(
+                            &TokenType::KurawalTutup,
+                            "Diharapkan '}' penutup dict comprehension!",
+                        )?;
+                        return Ok(Expr::DictComp {
+                            key: Box::new(first_key),
+                            value: Box::new(first_val),
+                            binding,
+                            iter: Box::new(iter),
+                            filter,
+                            line,
+                        });
+                    }
+                    entries.push(DictEntry::Pair(first_key, first_val));
+                }
+
+                while self.match_token(&TokenType::Koma) {
+                    if self.check(&TokenType::KurawalTutup) {
+                        break;
+                    }
+                    if self.match_token(&TokenType::TitikTiga) {
+                        entries.push(DictEntry::Spread(self.expression()?));
+                    } else {
                         let key = self.expression()?;
                         self.consume(&TokenType::TitikDua, "Diharapkan ':' setelah kunci kamus!")?;
                         let val = self.expression()?;
-                        entries.push((key, val));
-                        if !self.match_token(&TokenType::Koma) {
-                            break;
-                        }
+                        entries.push(DictEntry::Pair(key, val));
                     }
                 }
+
                 self.consume(&TokenType::KurawalTutup, "Diharapkan '}' penutup kamus!")?;
                 Ok(Expr::DictLiteral { entries, line })
             }
@@ -1345,7 +1925,10 @@ mod tests {
                     matches!(callee.as_ref(), Expr::Identifier { name, .. } if name == "cetak")
                 );
                 assert_eq!(args.len(), 1);
-                assert!(matches!(&args[0], Expr::Property { name, .. } if name == "panjang"));
+                assert!(matches!(
+                    &args[0],
+                    CallArg::Positional(Expr::Property { name, .. }) if name == "panjang"
+                ));
             }
             _ => panic!("bukan Call"),
         }
@@ -1466,5 +2049,36 @@ mod tests {
 
         let err_dup = parse("fungsi h(a, a) { kembali a }").unwrap_err();
         assert!(err_dup.to_string().contains("BAHAYA [SYNTAX]"));
+    }
+
+    #[test]
+    fn test_sintaks_paket_b_parser() {
+        // B1 f-string
+        assert!(parse(r#"variabel s = f"Halo {nama}, nilai={1 + 2}""#).is_ok());
+
+        // B2 destructuring & loop destructuring
+        assert!(parse("variabel [a, b = 2, ...sisa] = [1]").is_ok());
+        assert!(parse("tetap {nama, umur: u = 18, ...lain} = obj").is_ok());
+        assert!(parse("untuk [k, v] dalam pasangan(m) { cetak(k, v) }").is_ok());
+
+        // B3 if-expr, ??, ?.
+        assert!(parse(r#"variabel s = jika x > 0 { "ok" } lainnya { "no" }"#).is_ok());
+        assert!(parse(r#"variabel s = jika x > 0 maka "ok" lainnya "no""#).is_ok());
+        assert!(parse("variabel k = a?.b?.[0]?.(1, ...c).hasil ?? 99").is_ok());
+
+        // B4 variadic & spread
+        assert!(parse("fungsi f(a, b = 1, ...sisa) { kembali sisa }").is_ok());
+        assert!(parse("fungsi buruk(...a, b) {}").is_err());
+        assert!(parse("fungsi buruk2(...a = []) {}").is_err());
+        assert!(parse("variabel d = [0, ...a, 1,]").is_ok());
+        assert!(parse("variabel m = {...a, \"k\": 1,}").is_ok());
+
+        // B5 comprehension
+        assert!(parse("variabel lc = [x * 2 untuk x dalam data jika x > 0]").is_ok());
+        assert!(parse("variabel dc = {k: v + 1 untuk [k, v] dalam pasangan(m)}").is_ok());
+
+        // B6 bukan dalam & keyword method name
+        assert!(parse("variabel b = 3 bukan dalam [1, 2]").is_ok());
+        assert!(parse("a.hapus(10)").is_ok());
     }
 }

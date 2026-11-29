@@ -1,6 +1,29 @@
-use evernight_core::ast::Statement;
+use evernight_core::ast::{Pattern, Statement};
 use evernight_core::{Lexer, Parser};
 use serde_json::{json, Value};
+
+fn kumpul_nama_pattern(pat: &Pattern, keluar: &mut Vec<String>) {
+    match pat {
+        Pattern::Ident(n) => keluar.push(n.clone()),
+        Pattern::Wildcard => {}
+        Pattern::Daftar { items, rest, .. } => {
+            for item in items {
+                kumpul_nama_pattern(&item.pattern, keluar);
+            }
+            if let Some(n) = rest {
+                keluar.push(n.clone());
+            }
+        }
+        Pattern::Kamus { entries, rest, .. } => {
+            for entry in entries {
+                kumpul_nama_pattern(&entry.binding, keluar);
+            }
+            if let Some(n) = rest {
+                keluar.push(n.clone());
+            }
+        }
+    }
+}
 
 pub fn goto_definition(text: &str, line: usize, col: usize, file_uri: &str) -> Option<Value> {
     let current_line = text.lines().nth(line)?;
@@ -53,6 +76,24 @@ pub fn goto_definition(text: &str, line: usize, col: usize, file_uri: &str) -> O
                     }
                 }));
             }
+            Statement::DestructureDecl {
+                pattern,
+                line: def_line,
+                ..
+            } => {
+                let mut nama = Vec::new();
+                kumpul_nama_pattern(pattern, &mut nama);
+                if nama.iter().any(|n| n == word) {
+                    let pos_line = (*def_line).max(1) as u32 - 1;
+                    return Some(json!({
+                        "uri": file_uri,
+                        "range": {
+                            "start": { "line": pos_line, "character": 0 },
+                            "end": { "line": pos_line, "character": 0 }
+                        }
+                    }));
+                }
+            }
             _ => {}
         }
     }
@@ -80,7 +121,9 @@ pub fn document_symbols(text: &str) -> Vec<Value> {
                 let param_names: Vec<String> = params
                     .iter()
                     .map(|p| {
-                        if p.default.is_some() {
+                        if p.is_variadic {
+                            format!("...{}", p.name)
+                        } else if p.default.is_some() {
                             format!("{} = ...", p.name)
                         } else {
                             p.name.clone()
@@ -127,6 +170,36 @@ pub fn document_symbols(text: &str) -> Vec<Value> {
                         "end": { "line": start, "character": name.len() }
                     }
                 }));
+            }
+            Statement::DestructureDecl {
+                pattern,
+                line,
+                is_const,
+                ..
+            } => {
+                let start = (*line).max(1) as u32 - 1;
+                let (detail, kind) = if *is_const {
+                    ("konstanta", 14)
+                } else {
+                    ("variabel", 13)
+                };
+                let mut nama = Vec::new();
+                kumpul_nama_pattern(pattern, &mut nama);
+                for n in nama {
+                    symbols.push(json!({
+                        "name": n,
+                        "detail": detail,
+                        "kind": kind,
+                        "range": {
+                            "start": { "line": start, "character": 0 },
+                            "end": { "line": start, "character": 50 }
+                        },
+                        "selectionRange": {
+                            "start": { "line": start, "character": 0 },
+                            "end": { "line": start, "character": n.len() }
+                        }
+                    }));
+                }
             }
             _ => {}
         }

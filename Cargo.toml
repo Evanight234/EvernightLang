@@ -4,6 +4,8 @@ members = [
     "crates/evernight_vm",
     "crates/evernight_cli",
     "crates/evernight_fmt",
-    "crates/evernight_lint", "crates/evernight_lsp",
+    "crates/evernight_lint",
+    "crates/evernight_lsp",
+    "crates/evernight_web",
 ]
 resolver = "2"

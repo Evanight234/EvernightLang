@@ -3,7 +3,7 @@
 > Spesifikasi tipe data `daftar` (list) untuk EvernightLanguage.
 > Semantik mengadopsi Python 1:1 dengan keyword & nama method Bahasa Indonesia.
 >
-> **Implementasi (2026-11-23):** slicing `a[awal:akhir:langkah]` **sudah didukung** (Paket A1) untuk `daftar`, `teks` (UTF-8), dan `larik` (1D/2D). Method syntax `a.tambah(x)` **belum didukung** — gunakan fungsi global modul `daftar` (`tambah(a, x)`, `sisip(a, i, x)`, `hapus(a, nil)`, dst; impl & tabel lengkap di `STDLIB.md §C`). Statement `hapus a[i]` menghapus elemen per indeks (wrap negatif, out-of-range `BAHAYA [INDEX]`). `a * n`, `nilai dalam a`, dan method `ambil`/`bersihkan` masih ditunda (baris tabel di bawah = target desain).
+> **Implementasi (2026-11-29 — Paket B + JSON):** slicing `a[awal:akhir:langkah]` (Paket A1) serta fitur Paket B **sudah didukung penuh**: method syntax pada `daftar`, `teks`, dan `kamus` (`a.tambah(x)`, `a.sisip(i, x)`, `a.hapus(val)`, `a.ambil(i?)`, `a.bersihkan()`, `a.peta(...)`, `a.saring(...)`, dst; tabel lengkap di `STDLIB.md §C`), pengulangan `a * n` / `n * a` & `"ha" * n` (nilai negatif/0 menghasilkan koleksi/teks kosong; batas 10 juta elemen `BAHAYA [MEMORY]`), keanggotaan `nilai dalam a` & `nilai bukan dalam a`, fungsi global `panjang(x)`, komprehensi daftar `[x * 2 untuk x dalam data jika x > 0]`, destructuring `[a, b = 10, ...sisa]`, serta spread `[...a, ...b]`. Statement `hapus a[i]` tetap menghapus elemen per indeks.
 
 ## 1. Keputusan yang Sudah Ada
 

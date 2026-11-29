@@ -73,6 +73,9 @@ pub fn disassemble_chunk(chunk: &Chunk, name: &str) -> String {
                 | OpCode::BuatClosure
                 | OpCode::BuatDaftar
                 | OpCode::BuatKamus
+                | OpCode::GabungTeks
+                | OpCode::CekDaftarMinimal
+                | OpCode::KamusSisa
                 | OpCode::Llempar
                 | OpCode::Pastikan => {
                     let operand = if offset + 2 < chunk.code.len() {
@@ -85,6 +88,8 @@ pub fn disassemble_chunk(chunk: &Chunk, name: &str) -> String {
                 OpCode::Lompat
                 | OpCode::LompatJikaSalah
                 | OpCode::LompatJikaBenar
+                | OpCode::LompatJikaBukanKosong
+                | OpCode::LompatJikaKosong
                 | OpCode::Loop
                 | OpCode::BuatHandler => {
                     let operand = if offset + 2 < chunk.code.len() {
@@ -232,6 +237,7 @@ mod tests {
             name: "anak".to_string(),
             arity: 0,
             min_arity: 0,
+            is_variadic: false,
             default_offsets: vec![0],
             chunk: Rc::new(inner),
             upvalue_descs: vec![],
@@ -251,5 +257,43 @@ mod tests {
             dis
         );
         assert!(dis.contains("AmbilUpvalue 0"), "Actual:\n{}", dis);
+    }
+
+    #[test]
+    fn test_disassemble_bytecode_v3_opcodes() {
+        let mut chunk = Chunk::new();
+        chunk.write(OpCode::GabungTeks as u8, 1);
+        chunk.write_u16(3, 1);
+        chunk.write(OpCode::LompatJikaKosong as u8, 2);
+        chunk.write_i16(5, 2);
+        chunk.write(OpCode::LompatJikaBukanKosong as u8, 3);
+        chunk.write_i16(-3, 3);
+        chunk.write(OpCode::PanggilSebar as u8, 4);
+        chunk.write(OpCode::AmbilIndeksAtauKosong as u8, 5);
+        chunk.write(OpCode::CekDaftarMinimal as u8, 6);
+        chunk.write_u16(2, 6);
+        chunk.write(OpCode::SebarDaftar as u8, 7);
+        chunk.write(OpCode::KamusSisa as u8, 8);
+        chunk.write_u16(1, 8);
+        chunk.write(OpCode::SebarKamus as u8, 9);
+        chunk.write(OpCode::KeTeks as u8, 10);
+        chunk.write(OpCode::Henti as u8, 11);
+
+        let dis = disassemble_chunk(&chunk, "v3_uji");
+        for expected in [
+            "GabungTeks 3",
+            "LompatJikaKosong 5",
+            "LompatJikaBukanKosong -3",
+            "PanggilSebar",
+            "AmbilIndeksAtauKosong",
+            "CekDaftarMinimal 2",
+            "SebarDaftar",
+            "KamusSisa 1",
+            "SebarKamus",
+            "KeTeks",
+            "Henti",
+        ] {
+            assert!(dis.contains(expected), "Hilang '{}':\n{}", expected, dis);
+        }
     }
 }

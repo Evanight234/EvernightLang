@@ -56,7 +56,7 @@ Fungsi manipulasi dan pemeriksaan teks.
 ### C. Modul Daftar (`impor daftar`)
 Operasi dan manipulasi koleksi data larik/daftar.
 
-> **Implementasi (2026-09-10):** fungsi global tanpa impor (`impor daftar` diizinkan, no-op). `tambah/sisip/hapus`(fungsi) memutasi daftar asli in-place dan mengembalikan `kosong`; `urutkan/balik/unik/gabung_larik/iris` mengembalikan daftar baru (tidak mengubah asal). `urutkan` hanya untuk daftar **homogen** angka atau teks — campuran → `BAHAYA [TYPE]`. `jumlah`/`rata_rata` hanya elemen angka → `[TYPE]`; `rata_rata([])` → `[JUMLAH]`. `sisip` indeks out-of-range → `[INDEX]`; `iris` clamp otomatis seperti `potong`. `cari` → indeks pertama atau `-1`; `ada` → `benar/salah`. Higher-order `peta/saring/lipat/setiap` butuh callback 1 argumen (`lipat` callback 2 argumen: akumulator + elemen — ORDER itu, bukan elemen dulu), arity salah → `[FUNGSI]`; `lipat([], awal)` → `awal`; `setiap` → `kosong`; error di dalam callback merambat ke `coba/tangkap` pemanggil. Method syntax `a.tambah(x)` **belum didukung** — pakai fungsi global (`ARRAY.md`). Statement `hapus a[i]` menghapus elemen (wrap negatif, out-of-range `[INDEX]`); lihat keyword `hapus`.
+> **Implementasi (2026-11-29):** fungsi global tetap didukung tanpa impor (`impor daftar` diizinkan, no-op) DAN **method syntax sudah didukung** (`a.tambah(x)`, `a.ambil(i?)`, `a.bersihkan()`, `a.peta(...)`, `a.saring(...)`, `s.besar()`, `k.kunci()`, dst.; untuk `kamus`, kunci data dengan nama sama selalu menang atas metode). `tambah/sisip/hapus/ambil/bersihkan` memutasi daftar asli in-place (`ambil()`/`ambil(i)` menghapus & mengembalikan elemen); `urutkan/balik/unik/gabung_larik/iris` mengembalikan daftar baru. `urutkan` hanya untuk daftar **homogen** angka atau teks (`BAHAYA [TYPE]`). `jumlah`/`rata_rata` hanya elemen angka → `[TYPE]`; `rata_rata([])` → `[JUMLAH]`. Higher-order `peta/saring/lipat/setiap` mendukung closure & argumen bawaan. Statement `hapus a[i]` menghapus elemen (wrap negatif, out-of-range `[INDEX]`).
 
 | Fungsi | Parameter | Tipe Kembalian | Deskripsi | Contoh Penggunaan |
 |--------|-----------|----------------|-----------|-------------------|
@@ -135,6 +135,7 @@ Pemeriksaan tipe, refleksi data, dan penyalinan memori.
 | `salin(x)` | `apapun` | `apapun` | Membuat salinan mendalam (deep copy) suatu objek/daftar | `variabel klon = salin(objek_asli)` |
 | `angka(x)` | `apapun` | `angka` | Konversi dasar ke angka (teks, bolean) | `angka("12.5")` → `12.5` |
 | `teks(x)` | `apapun` | `teks` | Konversi dasar ke teks | `teks(42)` → `"42"` |
+| `panjang(x)` | `teks`/`daftar`/`kamus`/`larik`/`tabel` | `angka` | Mengembalikan jumlah karakter/elemen/pasangan | `panjang("halo")` → `4` |
 
 ---
 
@@ -163,8 +164,76 @@ Operasi berkas, waktu, dan variabel lingkungan.
 
 ---
 
+### H. Modul JSON (`impor "json"`)
+Engine JSON internal nol-dependensi untuk serialisasi, parsing, dan berkas JSON (dilindungi sandbox `resolve_sandbox` pada operasi berkas).
+
+| Fungsi | Parameter | Tipe Kembalian | Deskripsi | Contoh Penggunaan |
+|--------|-----------|----------------|-----------|-------------------|
+| `json.urai(teks)` | `teks` | `apapun` | Mem-parse teks JSON menjadi nilai Evernight (`BAHAYA [JSON]` bila cacat) | `variabel d = json.urai("{\"a\":1}")` |
+| `json.tulis(nilai, rapi?)` | `apapun`, `bolean?` | `teks` | Mengubah nilai Evernight ke JSON kompak atau rapi (`rapi = benar`) | `json.tulis({"a": 1}, benar)` |
+| `json.baca_file(path)` | `teks` | `apapun` | Membaca & mem-parse berkas JSON dalam sandbox proyek | `variabel cfg = json.baca_file("cfg.json")` |
+| `json.tulis_file(path, nilai, rapi?)` | `teks`, `apapun`, `bolean?` | `kosong` | Menulis nilai sebagai JSON ke berkas dalam sandbox proyek | `json.tulis_file("out.json", data, benar)` |
+
+---
+
+### I. Modul Web Backend (`impor "web"`)
+Server HTTP/1.1 murni Rust nol-dependensi (hybrid TCP I/O thread pool + actor VM single-owner), router parametrik & wildcard, rantai middleware bawang (*re-entrant* mendukung `coba`/`tangkap`), engine template SSR HTML, berkas statis ber-sandbox, dan klien HTTP/1.1 sinkron.
+
+#### Fungsi Tingkat Modul (`web.*`)
+
+| Fungsi | Parameter | Tipe Kembalian | Deskripsi |
+|--------|-----------|----------------|-----------|
+| `web.aplikasi(opsi?)` | `kamus?` | `AplikasiWeb` | Membuat instance server web (opsi opsional: `host`, `port`) |
+| `web.teks(teks, status?)` | `apapun`, `angka?` | `ResponsWeb` | Membuat respons `text/plain; charset=utf-8` (status default `200`) |
+| `web.html(html, status?)` | `apapun`, `angka?` | `ResponsWeb` | Membuat respons `text/html; charset=utf-8` |
+| `web.json(nilai, status?)` | `apapun`, `angka?` | `ResponsWeb` | Membuat respons `application/json; charset=utf-8` |
+| `web.alihkan(url, status?)` | `teks`, `angka?` | `ResponsWeb` | Redirect HTTP (default `302`; validasi anti-CRLF) |
+| `web.kosong(status?)` | `angka?` | `ResponsWeb` | Respons tanpa isi body (default `204`) |
+| `web.berkas(path)` | `teks` | `ResponsWeb` | Memuat berkas dalam sandbox program dengan MIME otomatis |
+| `web.render(tpl, data?, status?)` | `teks`, `kamus?`, `angka?` | `ResponsWeb` | Merender string template SSR HTML |
+| `web.render_berkas(path, data?, status?)` | `teks`, `kamus?`, `angka?` | `ResponsWeb` | Merender berkas template SSR HTML dalam sandbox dengan dukungan `{% sisip %}` |
+| `web.cors(opsi?)` | `kamus?` | `Middleware` | Middleware CORS bawaan (`asal`, `metode`, `kepala`, `kredensial`) beserta preflight `OPTIONS` `204` |
+| `web.pencatat(opsi?)` | `kamus?` | `Middleware` | Middleware pencatat request (`senyap: bolean`) melalui output VM |
+| `web.ambil_url(url, opsi?)` | `teks`, `kamus?` | `kamus` | Permintaan `GET` HTTP/1.1 sinkron (`kepala`, `batas_waktu_ms`/`timeout_ms`, `ikuti_alihan`) |
+| `web.kirim_url(metode, url, opsi?)` | `teks`, `teks`, `kamus?` | `kamus` | Permintaan HTTP/1.1 kustom (`json`, `isi`, `kepala`, `batas_waktu_ms`/`timeout_ms`, `ikuti_alihan`) |
+| `web.urai_kueri(teks)` | `teks` | `kamus` | Mengurai query string URL menjadi kamus |
+| `web.encode_url(teks)` | `teks` | `teks` | Percent-encoding komponen URL UTF-8 |
+| `web.decode_url(teks)` | `teks` | `teks` | Mendekode `%XX` dan `+` pada URL |
+| `web.escape_html(teks)` | `teks` | `teks` | Meng-escape karakter `&`, `<`, `>`, `"`, `'` agar aman dari XSS |
+
+> **Catatan klien HTTP**: `web.ambil_url` dan `web.kirim_url` mendukung HTTP/1.1 polos, `Content-Length`, `Transfer-Encoding: chunked`, dan redirect hingga 5 hop; URL `https://` ditolak dengan `BAHAYA [WEB]` yang dapat ditangkap via `coba`/`tangkap`.
+
+#### Aplikasi & Grup Rute (`app.*` / `grup.*`)
+
+- Pendaftaran rute mendukung nama metode HTTP maupun Bahasa Indonesia (mendukung middleware per-rute opsional sebelum handler):
+  - `.get(pola, ...mw, fn)` / `.dapatkan(...)`
+  - `.post(pola, ...mw, fn)` / `.kirim(...)`
+  - `.put(pola, ...mw, fn)` / `.ubah(...)`
+  - `.patch(pola, ...mw, fn)` / `.sunting(...)`
+  - `.delete(pola, ...mw, fn)` / `.hapus(...)`
+  - `.options(pola, ...mw, fn)` / `.opsi(...)`
+  - `.head(pola, ...mw, fn)` / `.kepala(...)`
+  - `.semua(pola, ...mw, fn)` dan `.rute(metode, pola, ...mw, fn)`
+- Pola jalur mendukung parameter `:nama` (ter-decode URL), wildcard `*sisa`, prioritas spesifik (`Statik > Param > Wildcard`), `405` + header `Allow`, serta fallback `HEAD -> GET`.
+- Pengorganisasian & siklus hidup `AplikasiWeb`:
+  - `.grup(prefix, ...mw)` → mengembalikan `GrupWeb` (mendukung grup bersarang)
+  - `.gunakan(...mw)` / `.pakai(...mw)` → pasang middleware global atau grup
+  - `.statis(awalan_url, folder_lokal)` → sajikan berkas statis dengan proteksi traversal (`403`) & sandbox
+  - `.saat_tidak_ditemukan(fn)` dan `.saat_galat(fn)` → handler kustom `404` & `500`
+  - `.jalankan(port?, host?, opsi?)` (`maks_isi`, `maks_permintaan`, `senyap`, `saat_siap`), `.berhenti()`, `.simulasikan(metode, jalur, opsi?)`, `.daftar_rute()`
+
+#### Middleware, Request (`req`), Response (`res`), dan Template SSR
+
+- **Middleware**: menerima `(req, res, berikutnya)` (catatan: jangan menamai parameter ketiga `lanjut` karena `lanjut` adalah kata kunci perulangan Evernight). Pemanggilan `berikutnya()` dapat dibungkus `coba { kembali berikutnya() } tangkap(err) { ... }`.
+- **Objek `req` (`kamus`)**: `metode`, `jalur`, `jalur_asli`, `param`, `kueri`, `kepala`, `cookie`, `isi`, `ip`, `konteks`, serta metode `req.json()`, `req.form()`, `req.ambil_kepala(nama, bawaan?)`. Kompatibel penuh dengan destructuring Paket B (`variabel { param, kueri } = req`).
+- **Objek `res` (`ResponsWeb`)**: method chaining `.status(kode)`, `.kepala(nama, nilai)`, `.cookie(nama, nilai, opsi?)`, `.hapus_cookie(nama, jalur?)`, `.kirim(isi)`, `.teks(isi)`, `.html(isi)`, `.json(val)`, `.alihkan(url, status?)`, `.kosong(status?)`, `.berkas(path)`, `.render(tpl, data?)`, `.render_berkas(path, data?)`. Handler juga dapat langsung `kembali` nilai `Teks`, `Kamus`, `Daftar`, atau `ResponsWeb` untuk koersi otomatis (termasuk menyalin header/cookie pra-middleware).
+- **Respons `app.simulasikan` / klien (`kamus`)**: `status`, `ok` (`bolean`), `teks_status`, `isi`, `kepala`, `cookie`, `json()`, `ambil_kepala(nama, bawaan?)`.
+- **Sintaks Template SSR**: `{{ expr }}` (escape HTML otomatis), `{{{ expr }}}` (mentah), `{# komentar #}`, `{% jika kond %}...{% lainnya_jika ... %}...{% lainnya %}...{% akhir %}`, `{% untuk item dalam daftar %}...{{ indeks }}...{% akhir %}`, dan `{% sisip "path/partial.html" %}` (bersandbox, kedalaman maks 16).
+
+---
+
 ## 3. Status Finalisasi
 
-- [x] 7 Kategori modul pustaka standar terdefinisi lengkap
-- [x] Sinkronisasi nama fungsi dengan keputusan bahasa (`besar`/`kecil`, `bersih`, `tambah`, `ada_kunci`)
-- [x] Penambahan fitur waktu, deep copy, pemeriksaan tipe, dan utilitas berkas cepat
+- [x] 9 Kategori modul pustaka standar terdefinisi lengkap (termasuk `json` & `web`)
+- [x] Sinkronisasi nama fungsi dengan keputusan bahasa (`besar`/`kecil`, `bersih`, `tambah`, `ada_kunci`, `panjang`)
+- [x] Penambahan fitur waktu, deep copy, pemeriksaan tipe, method syntax koleksi, JSON, web backend, dan utilitas berkas cepat

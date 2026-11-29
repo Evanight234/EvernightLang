@@ -5,6 +5,10 @@ pub enum TokenType {
     // Literal
     Angka(f64),
     Teks(String),
+    TeksFormatUtuh(String),   // f"teks tanpa ekspresi"
+    TeksFormatMulai(String),  // f"awal {
+    TeksFormatTengah(String), // } tengah {
+    TeksFormatAkhir(String),  // } akhir"
     Benar,
     Salah,
     Kosong,
@@ -94,7 +98,10 @@ pub enum TokenType {
     Koma,         // ,
     TitikDua,     // :
     Titik,        // .
+    TitikTiga,    // ...
     TitikKoma,    // ;
+    TanyaTanya,   // ??
+    TanyaTitik,   // ?.
 
     // Khusus
     Eof,

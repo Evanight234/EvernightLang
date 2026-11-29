@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 mod codegen;
-mod expressions;
+pub(crate) mod expressions;
 mod statements;
 
 pub struct Compiler {
@@ -294,22 +294,43 @@ impl Compiler {
         fs.builtin_aliases = self.state().builtin_aliases.clone();
         self.states.push(fs);
 
-        let min_arity = params.iter().take_while(|p| p.default.is_none()).count();
+        let is_variadic = params.last().is_some_and(|p| p.is_variadic);
+        let fixed_params = if is_variadic {
+            &params[..params.len() - 1]
+        } else {
+            params
+        };
+        let min_arity = fixed_params
+            .iter()
+            .take_while(|p| p.default.is_none())
+            .count();
+
         let result = (|| -> Result<Vec<usize>, EvernightError> {
-            for param in &params[..min_arity] {
+            for param in &fixed_params[..min_arity] {
                 self.define_local(param.name.clone(), line, false);
             }
 
-            let mut default_offsets = Vec::with_capacity(params.len() - min_arity + 1);
-            for param in &params[min_arity..] {
+            let extra = fixed_params.len() - min_arity + if is_variadic { 2 } else { 1 };
+            let mut default_offsets = Vec::with_capacity(extra);
+            for param in &fixed_params[min_arity..] {
                 default_offsets.push(self.current_chunk().code_len());
                 let default_expr = param.default.as_ref().unwrap();
                 self.compile_expression(default_expr)?;
                 self.define_local(param.name.clone(), line, false);
             }
-            default_offsets.push(self.current_chunk().code_len());
 
-            if body.statements.is_empty() {
+            if is_variadic {
+                default_offsets.push(self.current_chunk().code_len());
+                self.emit_u8(OpCode::BuatDaftar as u8, line);
+                self.emit_u16(0, line);
+                default_offsets.push(self.current_chunk().code_len());
+                let var_param = params.last().unwrap();
+                self.define_local(var_param.name.clone(), line, false);
+            } else {
+                default_offsets.push(self.current_chunk().code_len());
+            }
+
+            if body.statements.is_empty() && name != "<komp>" && name != "<jika_blok>" {
                 self.emit_warning(
                     "WKFUNG",
                     line,
@@ -343,6 +364,7 @@ impl Compiler {
             name: name.to_string(),
             arity: params.len(),
             min_arity,
+            is_variadic,
             default_offsets,
             chunk: Rc::new(finished.chunk),
             upvalue_descs,
@@ -353,6 +375,7 @@ impl Compiler {
 fn statement_line(stmt: &Statement) -> Option<usize> {
     match stmt {
         Statement::VarDecl { line, .. }
+        | Statement::DestructureDecl { line, .. }
         | Statement::FuncDecl { line, .. }
         | Statement::IfStatement { line, .. }
         | Statement::MatchStatement { line, .. }

@@ -1,8 +1,7 @@
-//! Parser JSON minimal (zero-dep) untuk manifest proyek `eve.json` (Fase 6D-6).
+//! Parser & serializer JSON murni Rust (zero-dep) di `evernight_core`.
 //!
-//! Mendukung subset JSON yang dipakai manifest: objek, larik, teks, angka,
-//! boolean, dan null. Cukup untuk membaca/menulis berkas konfigurasi proyek
-//! tanpa menambah dependensi eksternal.
+//! Digunakan bersama oleh `evernight_vm` (`impor "json"`, Web Server) dan
+//! `evernight_cli` (manifest `eve.json`, Web Notebook March `.emlbn`).
 
 use std::fmt;
 
@@ -77,17 +76,21 @@ impl Json {
         keluar
     }
 
+    fn tulis_angka(n: f64, keluar: &mut String) {
+        if !n.is_finite() {
+            keluar.push_str("null");
+        } else if n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_992.0 {
+            keluar.push_str(&format!("{:.0}", n));
+        } else {
+            keluar.push_str(&format!("{}", n));
+        }
+    }
+
     fn tulis_kompak_internal(&self, keluar: &mut String) {
         match self {
             Json::Null => keluar.push_str("null"),
             Json::Bolean(b) => keluar.push_str(if *b { "true" } else { "false" }),
-            Json::Angka(n) => {
-                if n.fract() == 0.0 {
-                    keluar.push_str(&format!("{}", *n as i64));
-                } else {
-                    keluar.push_str(&format!("{}", n));
-                }
-            }
+            Json::Angka(n) => Self::tulis_angka(*n, keluar),
             Json::Teks(s) => keluar.push_str(&kutip(s)),
             Json::Larik(v) => {
                 keluar.push('[');
@@ -114,7 +117,7 @@ impl Json {
         }
     }
 
-    /// Serialisasi rapi (2 spasi) untuk berkas manifest.
+    /// Serialisasi rapi (2 spasi) untuk berkas manifest/konfigurasi.
     pub fn tulis_rapi(&self) -> String {
         let mut keluar = String::new();
         self.tulis(&mut keluar, 0);
@@ -128,13 +131,7 @@ impl Json {
         match self {
             Json::Null => keluar.push_str("null"),
             Json::Bolean(b) => keluar.push_str(if *b { "true" } else { "false" }),
-            Json::Angka(n) => {
-                if n.fract() == 0.0 {
-                    keluar.push_str(&format!("{}", *n as i64));
-                } else {
-                    keluar.push_str(&format!("{}", n));
-                }
-            }
+            Json::Angka(n) => Self::tulis_angka(*n, keluar),
             Json::Teks(s) => keluar.push_str(&kutip(s)),
             Json::Larik(v) => {
                 if v.is_empty() {
@@ -192,6 +189,11 @@ fn kutip(s: &str) -> String {
             '\n' => keluar.push_str("\\n"),
             '\r' => keluar.push_str("\\r"),
             '\t' => keluar.push_str("\\t"),
+            '\u{0008}' => keluar.push_str("\\b"),
+            '\u{000C}' => keluar.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                keluar.push_str(&format!("\\u{:04x}", c as u32));
+            }
             c => keluar.push(c),
         }
     }
@@ -330,42 +332,81 @@ impl<'a> ParserJson<'a> {
     fn teks(&mut self) -> Result<String, String> {
         self.pos += 1; // buang '"' pembuka
         let mut keluar = String::new();
-        while let Some(c) = self.lihat() {
-            self.pos += 1;
-            match c {
-                b'"' => return Ok(keluar),
-                b'\\' => {
-                    let esc = self.lihat().ok_or("Escape terpotong")?;
-                    self.pos += 1;
-                    match esc {
-                        b'"' => keluar.push('"'),
-                        b'\\' => keluar.push('\\'),
-                        b'/' => keluar.push('/'),
-                        b'n' => keluar.push('\n'),
-                        b't' => keluar.push('\t'),
-                        b'r' => keluar.push('\r'),
-                        b'b' => keluar.push('\u{0008}'),
-                        b'f' => keluar.push('\u{000C}'),
-                        b'u' => {
-                            let hex = self
-                                .byte
-                                .get(self.pos..self.pos + 4)
-                                .ok_or("Unicode escape terpotong")?;
-                            let kode = u32::from_str_radix(
-                                std::str::from_utf8(hex).map_err(|_| "Unicode tidak valid")?,
-                                16,
-                            )
-                            .map_err(|_| "Unicode escape tidak valid")?;
-                            self.pos += 4;
-                            keluar.push(char::from_u32(kode).unwrap_or('\u{FFFD}'));
-                        }
-                        c => return Err(format!("Escape tak dikenal '\\{}'", c as char)),
-                    }
-                }
-                c => keluar.push(c as char),
+        let mut chunk_start = self.pos;
+        while self.pos < self.byte.len() {
+            let b = self.byte[self.pos];
+            if b == b'"' {
+                let slice = std::str::from_utf8(&self.byte[chunk_start..self.pos])
+                    .map_err(|_| "Teks UTF-8 tidak valid".to_string())?;
+                keluar.push_str(slice);
+                self.pos += 1;
+                return Ok(keluar);
             }
+            if b == b'\\' {
+                let slice = std::str::from_utf8(&self.byte[chunk_start..self.pos])
+                    .map_err(|_| "Teks UTF-8 tidak valid".to_string())?;
+                keluar.push_str(slice);
+                self.pos += 1;
+                let esc = self.lihat().ok_or("Escape terpotong")?;
+                self.pos += 1;
+                match esc {
+                    b'"' => keluar.push('"'),
+                    b'\\' => keluar.push('\\'),
+                    b'/' => keluar.push('/'),
+                    b'n' => keluar.push('\n'),
+                    b't' => keluar.push('\t'),
+                    b'r' => keluar.push('\r'),
+                    b'b' => keluar.push('\u{0008}'),
+                    b'f' => keluar.push('\u{000C}'),
+                    b'u' => {
+                        let kode = self.parse_u16_hex()?;
+                        if (0xD800..=0xDBFF).contains(&kode) {
+                            // High surrogate: wajib diikuti low surrogate \uDC00..\uDFFF
+                            if self.byte.get(self.pos..self.pos + 2) == Some(b"\\u") {
+                                self.pos += 2;
+                                let low = self.parse_u16_hex()?;
+                                if (0xDC00..=0xDFFF).contains(&low) {
+                                    let combined = 0x10000
+                                        + (((kode as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                                    keluar.push(char::from_u32(combined).unwrap_or('\u{FFFD}'));
+                                } else {
+                                    keluar.push('\u{FFFD}');
+                                }
+                            } else {
+                                keluar.push('\u{FFFD}');
+                            }
+                        } else {
+                            keluar.push(char::from_u32(kode as u32).unwrap_or('\u{FFFD}'));
+                        }
+                    }
+                    c => return Err(format!("Escape tak dikenal '\\{}'", c as char)),
+                }
+                chunk_start = self.pos;
+                continue;
+            }
+            if b < 0x20 {
+                return Err(format!(
+                    "Karakter kontrol tak ter-escape pada posisi {}",
+                    self.pos
+                ));
+            }
+            self.pos += 1;
         }
         Err("Teks tidak ditutup".to_string())
+    }
+
+    fn parse_u16_hex(&mut self) -> Result<u16, String> {
+        let hex = self
+            .byte
+            .get(self.pos..self.pos + 4)
+            .ok_or("Unicode escape terpotong")?;
+        let kode = u16::from_str_radix(
+            std::str::from_utf8(hex).map_err(|_| "Unicode tidak valid")?,
+            16,
+        )
+        .map_err(|_| "Unicode escape tidak valid")?;
+        self.pos += 4;
+        Ok(kode)
     }
 
     fn angka(&mut self) -> Result<Json, String> {
@@ -431,11 +472,11 @@ mod tests {
     }
 
     #[test]
-    fn escape_teks() {
-        let j = parse(r#"{"p": "baris\nbaru \"kutip\""}"#).unwrap();
-        assert_eq!(
-            j.ambil("p").unwrap().sebagai_teks().unwrap(),
-            "baris\nbaru \"kutip\""
-        );
+    fn escape_teks_dan_utf8() {
+        let j = parse(r#"{"p": "baris\nbaru \"kutip\" — halo 🌍 \uD83D\uDE80"}"#).unwrap();
+        let teks = j.ambil("p").unwrap().sebagai_teks().unwrap();
+        assert!(teks.contains("— halo 🌍 🚀"), "actual: {}", teks);
+        let bulat = parse(&j.tulis_kompak()).unwrap();
+        assert_eq!(j, bulat);
     }
 }

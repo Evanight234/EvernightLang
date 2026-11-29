@@ -178,5 +178,108 @@
       "]]"
     ],
     "description": "Komentar blok"
+  },
+  "F-string interpolasi": {
+    "prefix": "fstr",
+    "body": [
+      "f\"${1:Label}: {${2:nilai}}\""
+    ],
+    "description": "String interpolasi f\"...{ekspresi}...\""
+  },
+  "Server Backend API (web + json)": {
+    "prefix": "webapi",
+    "body": [
+      "impor \"web\"",
+      "impor \"json\"",
+      "",
+      "variabel aplikasi = web.aplikasi()",
+      "aplikasi.gunakan(web.cors())",
+      "",
+      "aplikasi.dapatkan(\"${1:/api/status}\", fungsi(req, res) {",
+      "    kembali res.status(200).json({ \"ok\": benar, \"pesan\": \"${2:Server Evernight aktif}\" })",
+      "})",
+      "",
+      "aplikasi.jalankan()"
+    ],
+    "description": "Templat server REST API dengan impor \"web\" dan \"json\""
+  },
+  "Komponen Frontend Reaktif (dom)": {
+    "prefix": "webdom",
+    "body": [
+      "impor \"dom\"",
+      "",
+      "variabel hitung = dom.sinyal(0)",
+      "",
+      "fungsi ${1:KartuPenghitung}() {",
+      "    variabel tombol = dom.buat(\"button\", { \"saat_klik\": fungsi() { hitung.ubah(fungsi(v) { kembali v + 1 }) } }, \"Tambah\")",
+      "    variabel label = dom.hitung(fungsi() { kembali f\"Hitungan: {hitung.ambil()}\" })",
+      "    kembali dom.buat(\"div\", { \"kelas\": \"kartu\" }, label, tombol)",
+      "}",
+      "",
+      "dom.pilih(\"#${2:akar}\").pasang(${1:KartuPenghitung}())"
+    ],
+    "description": "Komponen UI reaktif frontend dengan modul dom"
+  },
+  "Gaya Tema & Aturan CSS-Native (gaya)": {
+    "prefix": "webgaya",
+    "body": [
+      "impor \"gaya\"",
+      "",
+      "gaya.reset()",
+      "gaya.tema({",
+      "    \"latar\": \"#0B1120\",",
+      "    \"aksen\": \"#7F77DD\",",
+      "    \"teks\": \"#F1F5F9\"",
+      "})",
+      "",
+      "gaya.kelas(\"${1:kartu}\", {",
+      "    \"latar\": \"#1E293B\",",
+      "    \"warna\": gaya.var(\"teks\"),",
+      "    \"bantalan\": \"20px\",",
+      "    \"radius_sudut\": \"12px\",",
+      "    \"saat_sorot\": { \"opasitas\": 0.9 }",
+      "})"
+    ],
+    "description": "Styling deklaratif frontend dengan modul gaya"
+  },
+  "Kanvas & Animasi 2D (kanvas + animasi)": {
+    "prefix": "webkanvas",
+    "body": [
+      "impor \"kanvas\"",
+      "impor \"animasi\"",
+      "",
+      "variabel panggung = kanvas.buat({ \"kanvas\": \"#${1:kanvas-studio}\", \"lebar\": ${2:640}, \"tinggi\": ${3:380}, \"latar\": \"#0B1020\" })",
+      "variabel kotak = kanvas.persegi({ \"x\": 120, \"y\": 160, \"lebar\": 48, \"tinggi\": 48, \"warna\": \"#38BDF8\" })",
+      "panggung.tambah(kotak)",
+      "",
+      "panggung.jalan(fungsi(dt) {",
+      "    kotak.putar(dt * 90)",
+      "})",
+      "",
+      "${0}"
+    ],
+    "description": "Panggung kanvas 2D interaktif dengan animasi frame"
+  },
+  "Halaman HTML + EvernightLanguage": {
+    "prefix": "everhtml",
+    "body": [
+      "<!doctype html>",
+      "<html lang=\"id\">",
+      "<head>",
+      "  <meta charset=\"utf-8\" />",
+      "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />",
+      "  <title>${1:Aplikasi Evernight}</title>",
+      "  <style type=\"text/evernight\">",
+      "    impor \"gaya\"",
+      "    gaya.aturan(\"body\", { \"latar\": \"#0F172A\", \"warna\": \"#F8FAFC\", \"bantalan\": \"24px\" })",
+      "  </style>",
+      "</head>",
+      "<body>",
+      "  <div id=\"akar\"></div>",
+      "  <script type=\"text/evernight\" src=\"${2:./app.eve}\"></script>",
+      "</body>",
+      "</html>"
+    ],
+    "description": "Kerangka halaman HTML + EvernightLanguage siap pakai"
   }
 }

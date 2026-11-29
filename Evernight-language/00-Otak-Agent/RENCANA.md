@@ -535,6 +535,33 @@ Catatan pelaksanaan (Fase 6):
 
 ---
 
+## Fase 10: Sintaks Modern (Paket B `B1`–`B6`) & Ekosistem Full-Stack Web `"HTML + EvernightLanguage"` (Paket W)
+> Visi: Menjadikan EvernightLanguage bahasa pemrograman serba bisa pertama berbahasa Indonesia (*everything Indonesian language*) — dari CLI, ML/AI, Backend Web Server, hingga Frontend Browser (DOM, Styling CSS-in-Evernight, serta Objek 2D & Animasi 60 FPS).
+
+### Tahap 1 — Paket B (`B1`–`B6`), Modul `json` & Bytecode v3 *(SELESAI ✅ — 2026-11-29)*
+- [x] **1A (`B6`)**: Pengulangan koleksi (`[0] * 5`, `"ha" * 3`), `dalam` penuh + `bukan dalam`, global `panjang(x)`, method built-in pada `daftar`/`teks`/`kamus` (kunci data menang di atas metode), serta izin keyword aman sebagai nama properti setelah `.` dan `?.`
+- [x] **1B (`B1`)**: Interpolasi string `f"Halo {nama}, {1 + 2}"` dan `f'...'` (escape `{{`/`}}`, `KeTeks`/`GabungTeks`)
+- [x] **1C (`B3`)**: Ekspresi `jika` (gaya blok & gaya ringkas `maka` termasuk `if_statement` kontekstual), null-coalescing `??` (hanya `kosong`), optional chaining `?.` / `?.[i]` / `?.[a:b]` / `?.()`
+- [x] **1D (`B4`)**: Parameter variadic (`...args`) & spread syntax (`[...a]`, `{...k}`, `f(...xs)`, `cetak(...xs)`, `min`/`max(...xs)`)
+- [x] **1E (`B2` & `B5`)**: Destructuring daftar/kamus (`[a, b = 10, ...sisa]`, `{nama, umur: u = 18, ..._}`, `tetap` immutability, loop `untuk`) + List & Dict Comprehension terisolasi dengan capture closure per iterasi
+- [x] **1F (`json` & Tooling v3)**: Promosi `json` engine ke `evernight_core` + modul `impor "json"` (`urai`, `tulis`, `baca_file`, `tulis_file` bersandbox & `BAHAYA [JSON]`), `BYTECODE_VERSION = 3` (69 opcode), disassembler `printer.rs`, `evernight_fmt`, `evernight_lint`, `evernight-lsp`, `fuzz_parser.rs`, contoh `examples/paket_b_sintaks_modern.eve`, serta 44 test integrasi di `test_paket_b_sintaks_modern.rs` (312/312 workspace test hijau)
+
+### Tahap 2 — Backend Web Server Murni Rust (`impor "web"`) *(SELESAI ✅ — 2026-11-29)*
+- [x] Unwinding `coba`/`tangkap` lintas fungsi (`Handler.frame_depth`, `unwind_barrier`) & `Vm::panggil_nilai_sinkron` (`test_unwinding_dan_sinkron.rs`: 8/8 lulus)
+- [x] HTTP/1.1 Server hybrid TCP I/O Pool (8 worker) + Single-Owner VM Actor (`crates/evernight_vm/src/web/{mod,http,router,template,client,server}.rs`), Router (`:param`, `*wildcard`, `grup`), dual method EN/ID, Middleware bawang *re-entrant* + `web.cors()` + `web.pencatat()`, JSON API, Cookie/Header anti-CRLF, Static Files & `render_berkas` ber-sandbox, SSR HTML Template (`{{ }}`/`{{{ }}}`/`{% jika %}`/`{% untuk %}`/`{% sisip %}`), HTTP Client (`web.ambil_url`/`kirim_url`), contoh `examples/web_server_demo.eve` (`run -- --uji`, `format --cek`, `lint` 0 peringatan), dan `test_web_backend.rs` (30/30 lulus; total workspace **350/350** hijau)
+
+### Tahap 3 — Frontend `"HTML + EvernightLanguage"` (`crates/evernight_web`) *(SELESAI ✅ — 2026-11-29)*
+- [x] Kompilator AST `.eve` → ES2022 JS (paritas semantik VM) & HTML Processor (`<script type="text/evernight">`, `<style type="text/evernight">`) serta bundler multi-berkas bersandbox (`resolve_sandboxed_file`)
+- [x] Pustaka `dom` (DOM, event Bahasa Indonesia, sinyal reaktif glitch-free, `ambil_api`, `simpan_lokal`, SPA router) & `gaya` (pengganti CSS: Flexbox/Grid, tema `:root`, `saat_sorot`/`saat_fokus`, responsif, `kunci_animasi`)
+- [x] Pustaka `kanvas` & `animasi` (objek 2D, sudut/arah/`putar`/`gerak_maju`/`dorong`/`hadapkan_ke`/tabrakan/partikel/kamera 2D 60 FPS + tween 12 kurva easing & pegas; **28/28** test `evernight_web` & **378/378** workspace hijau)
+
+### Tahap 4 — CLI `evernight web`, Demo Nyata, Uji Browser & Dokumentasi *(SELESAI ✅ — 2026-11-29)*
+- [x] Subcommand `evernight web buat | dev | bangun | kompilasi` + SSE Live Reload (`crates/evernight_cli/src/web_cmd.rs`)
+- [x] 4 Aplikasi demo & uji nyata browser (`examples/web/{api_tugas,ui_modern,animasi_objek,fullstack_app}` — verifikasi browser nyata pada `127.0.0.1:4173` & `127.0.0.1:4174` dengan 0 galat)
+- [x] Sinkronisasi TextMate grammar + HTML injection (`evernight-html-injection.tmLanguage.json`), snippets VS Code, autocomplete `extension.ts`, Obsidian Vault (`06-Ekosistem-Web/WEB_FULLSTACK.md`), & situs dokumentasi Astro ID/EN (`docs/web-fullstack.{md,en.md}`, `docs/cli.{md,en.md}`, `docs/contoh.{md,en.md}` — **39** halaman Astro terbangun) + perbaikan unary `bukan` di `evernight_fmt` (**382/382** test workspace hijau)
+
+---
+
 ## Struktur Proyek Rencana
 
 ```
@@ -564,6 +591,26 @@ EvernightLang/
 3. Stdlib kecil → minimal dulu, tambah sesuai kebutuhan
 
 ## Log Keputusan Desain
+
+- 2026-11-29: **Redesain CLI Terpadu & Rilis Lokal `v0.4.0` (Hybrid Aksi-Dulu + Auto-Deteksi Web).**
+  - **Perintah Terpadu `v0.4.0` (Kompatibel Mundur 100%)**: Menambahkan `evernight run web [target]` (auto-deteksi 5 mode: folder Full-Stack `server.eve`+`publik/` auto-build ke `dist/` lalu jalankan server, folder Backend `server.eve`, folder Frontend `index.html` SSE, berkas `.eve`, atau `.html`; membaca `EVERNIGHT_WEB_PORT` sebagai bawaan port di `evernight_vm/src/web/mod.rs`), `evernight run march [berkas.emlbn]`, `evernight buat <web|kanvas|fullstack|api|app|notebook> <nama>` (alias `new`), dan `evernight build web [dir]` (alias `bangun`) sambil menjaga seluruh subcommand `evernight web ...` dan `evernight pkg ...` tetap aktif.
+  - **Perakitan Artefak Lokal `v0.4.0` (Belum Push GitHub)**: Seluruh 8 `Cargo.toml`, `editors/vscode/package.json`, `version/version`, `version/catatan-0.4.0.txt`, dan `CHANGELOG.md` dinaikkan ke `0.4.0`; `build-vsix.ps1` ditingkatkan untuk memperbarui `extension.vsixmanifest` & membundel ulang seluruh grammar/snippets/out JS; dihasilkan `evernight.exe` (`4.594.176 B`), `evernight-language-0.4.0.vsix` (`1.282.721 B`), `EvernightLanguage-0.4.0-Setup.exe` (`12.789.760 B`, PE Subsystem `2`), `paket/evernight-0.4.0-windows-x64.zip` (`8.968.854 B`), `paket/SHA256SUMS.txt`, dan **39** halaman Astro (`/unduh/` terupdate).
+
+- 2026-11-29: **CLI `evernight web`, 4 Demo Web Nyata, Perbaikan Formatter Unary `bukan` & Dokumentasi (Tahap 4 Fase 10).**
+  - **CLI Zero-Dep `evernight web` (`crates/evernight_cli/src/web_cmd.rs`)**: Mendukung `buat` (templat `frontend`/`fullstack`/`kanvas`), `dev` (HTTP/1.1 multi-berkas + kompilasi on-the-fly HTML/Evernight + overlay error 500 + SSE `/__evernight_reload` + validasi jalur leksikal anti-traversal `BAHAYA [SECURITY]`), `bangun` (bundling ke `dist/` + penyalinan aset non-`.eve`), dan `kompilasi` (`.eve`/`.html` tunggal), teruji di `cli_tests.rs` (3 web test baru).
+  - **Perbaikan `evernight_fmt` untuk Unary `bukan`**: Ditemukan bug ketika memformat `{ "selesai": bukan it.selesai }` di `ui_modern/app.eve`: karena `Bukan` sebelumnya dikelompokkan bersama operator simbolik `Kurang | Tambah | Seru` pada `lib.rs:235`, `evernight format` sempat melebur `bukan it` menjadi `bukanit`. `Bukan` dipisahkan dari penghapus spasi unary simbolik (dan ditambahkan sebelum `KurungBuka` agar `bukan (a dan b)` tetap berspasi), disertai unit test regresi `unary_bukan_pertahankan_spasi`.
+  - **Injeksi HTML VS Code & Dokumentasi Ganda**: Ditambahkan grammar `evernight.html.injection` (`L:text.html.basic`) untuk `<script type="text/evernight">` & `<style type="text/evernight">`, 6 snippet baru, autocomplete anggota `json`/`web`/`dom`/`gaya`/`kanvas`/`animasi`, dokumentasi arsitektur `WEB_FULLSTACK.md`, dan dokumentasi Astro ID/EN (`/docs/web-fullstack`) berparitas 1:1.
+
+- 2026-11-29: **Frontend `"HTML + EvernightLanguage"` (`crates/evernight_web`, Tahap 3 Fase 10).**
+  - **Crate Terpisah Zero-Dependency**: Memisahkan frontend web engine ke crate `crates/evernight_web` (hanya bergantung pada `evernight_core`; `evernight_vm` hanya di `dev-dependencies` untuk verifikasi paritas) agar bundler, transpiler AST→ES2022 JS, dan HTML processor tetap ringan dan terisolasi dari backend server.
+  - **Paritas Semantik VM + Reaktif Glitch-Free**: Kompiler JS mencocokkan semantik ketat VM (`DIVISION`, `TYPE`, `INDEX`, `KEY`, `ASSERT`, `NaN`, `VARIABLE`, slicing UTF-8, parameter default segar per pemanggilan & preservasi `kosong`, destructuring, `cetak` tanpa spasi, `json.tulis` deterministik, metode vs properti `Kamus`, serta penamaan aman `__ev.modulo` agar tidak berbenturan dengan `__ev.mod`), sementara `dom` menyediakan sinyal reaktif glitch-free via batching efek (`batchDepth` + `pendingEffects`), `gaya` memetakan CSS Bahasa Indonesia + pseudo-selector bersarang + `@media`/`@keyframes`, dan `kanvas` + `animasi` membedakan objek host/DOM (`isHostObj`) serta menormalisasi tombol huruf kecil agar input keyboard browser sinkron dengan `tombol_ditekan`.
+  - **Keamanan & Tree-Shaking HTML**: Baik `bundler.rs` maupun `html.rs` berbagi `resolve_sandboxed_file` (normalisasi leksikal sebelum `canonicalize` agar traversal `../` dan jalur absolut ditolak `BAHAYA [SECURITY]` meski berkas tidak ada), dan `proses_html` menyisipkan hanya modul runtime yang terdeteksi dipakai.
+  - **Catatan `akhirnya` antara VM dan JS**: `evernight_vm` saat ini mengompilasi blok `akhirnya` secara sekuensial setelah `coba/tangkap`, sedangkan JS mempertahankan `try/catch/finally` standar agar cleanup UI browser tetap berjalan pada `kembali` maupun `lempar` ulang.
+
+- 2026-11-29: **Backend Web Server Murni Rust (`impor "web"`) & Cross-Function Unwinding (Tahap 2 Fase 10).**
+  - **Hybrid TCP Pool + Single-Owner VM Actor**: Karena tipe VM (`Rc<RefCell<_>>`) tidak `Send`, arsitektur `web/server.rs` memisahkan thread pool TCP I/O (8 worker `TcpStream`) dengan channel `mpsc` menuju loop actor VM single-owner; respons dikembalikan per request via `SyncSender<RawHttpResponse>`.
+  - **Cross-Function `coba`/`tangkap` & `Vm::panggil_nilai_sinkron`**: `Handler` memakai `frame_depth`/`pending_len` beserta `unwind_barrier` per invocation agar rantai middleware `coba { berikutnya() } tangkap(err)` dapat menangkap error lintas fungsi yang dilempar dari handler rute secara re-entrant tanpa merusak frame caller luar.
+  - **Ergonomi API & Kata Kunci**: `req` memakai `Value::Kamus` (kompatibel destructuring Paket B & `.json()`/`.form()`/`.ambil_kepala()`), `Aplikasi`/`Grup`/`Respons`/`Lanjut` memakai `Value::Web(Rc<RefCell<WebObj>>)`, rute mendukung metode EN+ID (`.get`/`.dapatkan` dll.), serta middleware contoh memakai nama parameter `berikutnya` karena `lanjut` merupakan kata kunci perulangan. Zero external dependencies tetap terjaga 100%.
 
 - 2026-11-23: **Paket A — Pelengkap Inti Bahasa (`A1`–`A6`) & Bytecode v2 (keputusan user).**
   - **Bytecode v2**: `BYTECODE_VERSION` dinaikkan dari `1` ke `2` dengan menambah 6 opcode baru (`0x16 DeklarasiKonstantaGlobal`, `0x17 AmbilUpvalue`, `0x18 SimpanUpvalue`, `0x19 TutupUpvalue`, `0x62 BuatClosure`, `0x76 AmbilIris`) tanpa mengubah encoding 53 opcode v1.

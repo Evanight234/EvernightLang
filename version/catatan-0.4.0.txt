@@ -1,0 +1,27 @@
+EvernightLanguage 0.4.0 - Sintaks Modern Paket B & Ekosistem Web Full-Stack
+==========================================================================
+- Sintaks Modern Paket B (B1-B6), Modul json & Bytecode v3:
+  * Interpolasi string f"Halo {nama}" / f'...' dengan escape {{ }}
+  * Destructuring daftar & kamus bersarang ([a, b = 10, ...sisa], {k, ..._})
+  * Ekspresi 'jika' (blok & 'maka'), null-coalescing '??', optional chaining '?.'
+  * Parameter variadic (...args) & spread (...daftar, ...kamus, panggilan fungsi)
+  * List & dict comprehension terisolasi + pengulangan koleksi ([0] * 5, "ha" * 3)
+  * Modul standar impor "json" (urai, tulis, baca_file, tulis_file) + Bytecode v3
+- Backend Web Server Murni Rust (impor "web"):
+  * Server HTTP/1.1 hybrid TCP pool (8 worker) + Single-Owner VM Actor
+  * Router parametrik (:param), wildcard (*sisa), grup bersarang, metode EN/ID
+  * Middleware bawang re-entrant (coba/tangkap lintas fungsi), web.cors(), pencatat()
+  * Template SSR HTML XSS-safe ({{ }}, {{{ }}}, {% jika %}, {% untuk %}, {% sisip %})
+  * Klien HTTP/1.1 (web.ambil_url, web.kirim_url) & penyaji berkas statis bersandbox
+- Frontend "HTML + EvernightLanguage" (crates/evernight_web):
+  * Kompiler AST .eve -> ES2022 JS berparitas VM, bundler relatif, prosesor HTML
+    untuk tag <script type="text/evernight"> & <style type="text/evernight">
+  * Modul browser Bahasa Indonesia: dom (sinyal reaktif, SPA router, ambil_api),
+    gaya (CSS Bahasa Indonesia, tema, responsif, animasi), kanvas (objek 2D +
+    fisika + partikel + kamera), dan animasi (12 kurva easing, tween & pegas)
+- CLI Terpadu v0.4.0 & Ekstensi VS Code:
+  * Perintah baru: evernight run web [target], evernight run march, evernight buat
+    <web|kanvas|fullstack|api|app|notebook> <nama>, evernight build web [dir]
+  * Tetap 100% kompatibel mundur dengan evernight web buat|dev|bangun|kompilasi
+  * 4 aplikasi demo lengkap di examples/web/ + perbaikan unary 'bukan' formatter
+  * Ekstensi VS Code mendukung injeksi syntax highlighting Evernight di berkas HTML

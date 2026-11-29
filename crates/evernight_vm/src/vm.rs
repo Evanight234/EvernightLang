@@ -38,12 +38,15 @@ struct CallFrame {
     module_path: Option<String>,
 }
 
+#[derive(Clone)]
 struct Handler {
-    chunk: Rc<Chunk>,
+    frame_depth: usize,
 
     catch_ip: usize,
 
     stack_len: usize,
+
+    pending_len: usize,
 }
 
 enum PendingMode {
@@ -91,6 +94,8 @@ pub struct Vm {
 
     handlers: Vec<Handler>,
 
+    unwind_barrier: usize,
+
     input_queue: Vec<String>,
 
     pending: Vec<PendingCback>,
@@ -116,9 +121,7 @@ pub struct Vm {
     elapsed_ms: Option<f64>,
 }
 
-// ponytail: penangkapan error hanya berlaku dalam fungsi yang sama
-
-// (Rc::ptr_eq chunk). Unwinding lintas fungsi bisa ditambah kalau diperlukan.
+// Unwinding lintas fungsi memakai frame_depth pada Handler & unwind_barrier.
 
 macro_rules! raise {
     ($self:ident, $chunk:ident, $code:expr, $msg:expr, $line:expr) => {
@@ -142,6 +145,8 @@ impl Vm {
             open_upvalues: Vec::new(),
 
             handlers: Vec::new(),
+
+            unwind_barrier: 0,
 
             input_queue: Vec::new(),
 
@@ -179,11 +184,27 @@ impl Vm {
         self.program_args = args;
     }
 
+    pub(crate) fn push_val(&mut self, val: Value) {
+        self.stack.push(val);
+    }
+
+    pub(crate) fn tulis_output(&mut self, line: String) {
+        if let Some(ref mut out) = self.captured_output {
+            out.push(line);
+        } else {
+            println!("{}", line);
+        }
+    }
+
+    pub(crate) fn entry_dir(&self) -> &std::path::Path {
+        &self.entry_dir
+    }
+
     /// Pastikan path berada di dalam direktori program (sandbox).
 
     /// Untuk tulis: cari parent yang ada, canonicalize, lalu cek.
 
-    fn resolve_sandbox(&self, path: &str) -> Result<PathBuf, EvernightError> {
+    pub(crate) fn resolve_sandbox(&self, path: &str) -> Result<PathBuf, EvernightError> {
         let raw_target = Path::new(path);
 
         let target = if raw_target.is_relative() {
@@ -289,6 +310,8 @@ impl Vm {
 
         self.handlers.clear();
 
+        self.unwind_barrier = 0;
+
         self.pending.clear();
 
         self.import_cache.clear();
@@ -314,6 +337,8 @@ impl Vm {
         self.open_upvalues.clear();
 
         self.handlers.clear();
+
+        self.unwind_barrier = 0;
 
         self.pending.clear();
 
@@ -365,7 +390,15 @@ impl Vm {
             module_path: None,
         });
 
-        while self.frames.last().is_some() {
+        self.run_until_frame_depth(0, 0)
+    }
+
+    fn run_until_frame_depth(
+        &mut self,
+        target_depth: usize,
+        target_pending_len: usize,
+    ) -> Result<Value, EvernightError> {
+        while self.frames.len() > target_depth || self.pending.len() > target_pending_len {
             if self.pending_last_selesai() {
                 self.lanjutkan_pending()?;
 
@@ -423,6 +456,22 @@ impl Vm {
                     let val = self.stack.last().cloned().unwrap();
 
                     self.stack.push(val);
+                }
+
+                Some(OpCode::KeTeks) => {
+                    let val = self.stack.pop().unwrap_or(Value::Kosong);
+                    self.stack.push(Value::Teks(val.to_string()));
+                }
+
+                Some(OpCode::GabungTeks) => {
+                    let count = self.read_u16(&chunk) as usize;
+                    let start = self.stack.len().saturating_sub(count);
+                    let parts: Vec<Value> = self.stack.drain(start..).collect();
+                    let mut out = String::new();
+                    for p in parts {
+                        out.push_str(&p.to_string());
+                    }
+                    self.stack.push(Value::Teks(out));
                 }
 
                 Some(OpCode::AmbilLokal) => {
@@ -765,6 +814,70 @@ impl Vm {
                             self.stack.push(Value::Larik(Rc::new(RefCell::new(res))));
                         }
 
+                        (Value::Daftar(d), Value::Angka(n))
+                        | (Value::Angka(n), Value::Daftar(d)) => {
+                            if !n.is_finite() || n.fract() != 0.0 {
+                                raise!(
+                                    self,
+                                    rchunk,
+                                    "TYPE",
+                                    "Pengali pengulangan daftar harus berupa bilangan bulat",
+                                    line
+                                );
+                            }
+                            let count = *n as i64;
+                            if count <= 0 {
+                                self.stack
+                                    .push(Value::Daftar(Rc::new(RefCell::new(Vec::new()))));
+                            } else {
+                                let src = d.borrow();
+                                let ulang = count as usize;
+                                let total = src.len().saturating_mul(ulang);
+                                if total > 10_000_000 {
+                                    raise!(
+                                        self,
+                                        rchunk,
+                                        "MEMORY",
+                                        "Ukuran pengulangan daftar melebihi batas memori",
+                                        line
+                                    );
+                                }
+                                let mut res = Vec::with_capacity(total);
+                                for _ in 0..ulang {
+                                    res.extend(src.iter().cloned());
+                                }
+                                self.stack.push(Value::Daftar(Rc::new(RefCell::new(res))));
+                            }
+                        }
+
+                        (Value::Teks(s), Value::Angka(n)) | (Value::Angka(n), Value::Teks(s)) => {
+                            if !n.is_finite() || n.fract() != 0.0 {
+                                raise!(
+                                    self,
+                                    rchunk,
+                                    "TYPE",
+                                    "Pengali pengulangan teks harus berupa bilangan bulat",
+                                    line
+                                );
+                            }
+                            let count = *n as i64;
+                            if count <= 0 {
+                                self.stack.push(Value::Teks(String::new()));
+                            } else {
+                                let ulang = count as usize;
+                                if s.len().saturating_mul(ulang) > 10_000_000 {
+                                    raise!(
+                                        self,
+                                        rchunk,
+                                        "MEMORY",
+                                        "Panjang pengulangan teks melebihi batas memori",
+                                        line
+                                    );
+                                }
+                                self.stack.push(Value::Teks(s.repeat(ulang)));
+                            }
+                        }
+
                         _ => {
                             raise!(
                                 self,
@@ -1061,8 +1174,44 @@ impl Vm {
                             self.stack.push(Value::Bolean(b.contains(a.as_str())));
                         }
 
+                        (val, Value::Daftar(list)) => {
+                            let found = list.borrow().iter().any(|item| nilai_sama(item, val));
+                            self.stack.push(Value::Bolean(found));
+                        }
+
+                        (Value::Teks(k), Value::Kamus(map)) => {
+                            let found = map.borrow().contains_key(k.as_str());
+                            self.stack.push(Value::Bolean(found));
+                        }
+
+                        (_, Value::Teks(_)) => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Pencarian dalam teks membutuhkan substring bertipe teks",
+                                line
+                            );
+                        }
+
+                        (_, Value::Kamus(_)) => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Pencarian dalam kamus membutuhkan kunci bertipe teks",
+                                line
+                            );
+                        }
+
                         _ => {
-                            self.stack.push(Value::Bolean(false));
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Operator 'dalam' membutuhkan teks, daftar, atau kamus di sisi kanan",
+                                line
+                            );
                         }
                     }
                 }
@@ -1133,6 +1282,26 @@ impl Vm {
                     self.frames.last_mut().unwrap().ip = (ip as isize - offset as isize) as usize;
                 }
 
+                Some(OpCode::LompatJikaBukanKosong) => {
+                    let offset = self.read_i16(&chunk);
+                    let is_not_null = !matches!(self.stack.last(), Some(Value::Kosong) | None);
+                    if is_not_null {
+                        let ip = self.current_ip();
+                        self.frames.last_mut().unwrap().ip =
+                            (ip as isize + offset as isize) as usize;
+                    }
+                }
+
+                Some(OpCode::LompatJikaKosong) => {
+                    let offset = self.read_i16(&chunk);
+                    let is_null = matches!(self.stack.last(), Some(Value::Kosong) | None);
+                    if is_null {
+                        let ip = self.current_ip();
+                        self.frames.last_mut().unwrap().ip =
+                            (ip as isize + offset as isize) as usize;
+                    }
+                }
+
                 Some(OpCode::Panggil) => {
                     let arg_count = self.read_u8(&chunk) as usize;
 
@@ -1147,101 +1316,42 @@ impl Vm {
                     }
 
                     let base = self.stack.len() - arg_count - 1;
-
                     let func_val = self.stack[base].clone();
+                    let args: Vec<Value> = self.stack.drain(base + 1..).collect();
+                    self.stack.pop(); // pop callee
+                    self.panggil_nilai_dengan_args(&rchunk, func_val, args, line)?;
+                }
 
-                    match func_val {
-                        Value::Fungsi(closure) => {
-                            let proto = &closure.proto;
-                            if arg_count < proto.min_arity || arg_count > proto.arity {
-                                let msg = if proto.min_arity == proto.arity {
-                                    format!(
-                                        "Fungsi '{}' butuh {} argumen, diberikan {}",
-                                        proto.name, proto.arity, arg_count
-                                    )
-                                } else {
-                                    format!(
-                                        "Fungsi '{}' butuh {} sampai {} argumen, diberikan {}",
-                                        proto.name, proto.min_arity, proto.arity, arg_count
-                                    )
-                                };
-                                raise!(self, rchunk, "FUNGSI", &msg, line);
-                            }
-
-                            self.stack.remove(base);
-
-                            self.frames.push(CallFrame {
-                                chunk: proto.chunk.clone(),
-
-                                ip: proto.entry_ip(arg_count),
-
-                                stack_base: base,
-
-                                upvalues: closure.upvalues.clone(),
-
-                                globals: closure
-                                    .globals
-                                    .clone()
-                                    .unwrap_or_else(|| self.globals.clone()),
-
-                                module_path: None,
-                            });
-                        }
-
-                        Value::FungsiAsli { name, id } => {
-                            let mut args = Vec::with_capacity(arg_count);
-
-                            for _ in 0..arg_count {
-                                args.push(self.stack.pop().unwrap());
-                            }
-
-                            args.reverse();
-
-                            self.stack.remove(base);
-
-                            self.panggil_fungsi_asli(&rchunk, id, &name, args, line)?;
-                        }
-
-                        Value::MetodeAsli { name, id, target } => {
-                            let mut args = Vec::with_capacity(arg_count);
-
-                            for _ in 0..arg_count {
-                                args.push(self.stack.pop().unwrap());
-                            }
-
-                            args.reverse();
-
-                            self.stack.remove(base);
-
-                            self.panggil_metode_asli(&rchunk, id, &name, *target, args, line)?;
-                        }
-
-                        _ => {
-                            raise!(
-                                self,
-                                rchunk,
-                                "FUNGSI",
-                                &format!("'{}' bukan fungsi", func_val),
-                                line
-                            );
-                        }
-                    }
+                Some(OpCode::PanggilSebar) => {
+                    let args_val = self.stack.pop().unwrap_or(Value::Kosong);
+                    let func_val = self.stack.pop().unwrap_or(Value::Kosong);
+                    let args = match args_val {
+                        Value::Daftar(d) => d.borrow().clone(),
+                        _ => raise!(
+                            self,
+                            rchunk,
+                            "TYPE",
+                            "Argumen sebar harus berupa daftar",
+                            line
+                        ),
+                    };
+                    self.panggil_nilai_dengan_args(&rchunk, func_val, args, line)?;
                 }
 
                 Some(OpCode::Kembali) => {
                     let result = self.stack.pop().unwrap_or(Value::Kosong);
 
                     if let Some(frame) = self.frames.pop() {
-                        let fchunk = frame.chunk.clone();
-
-                        self.handlers.retain(|h| !Rc::ptr_eq(&h.chunk, &fchunk));
+                        let depth = self.frames.len();
+                        self.handlers.retain(|h| h.frame_depth <= depth);
 
                         self.close_upvalues(frame.stack_base);
 
                         self.stack.truncate(frame.stack_base);
                     }
 
-                    if self.frames.is_empty() {
+                    if self.frames.len() == target_depth && self.pending.len() == target_pending_len
+                    {
                         return Ok(result);
                     }
 
@@ -1610,6 +1720,13 @@ impl Vm {
                                 );
                             }
                         },
+
+                        (Value::Web(w), Value::Teks(k)) => {
+                            match crate::web::lookup_web_member(w, k) {
+                                Ok(v) => self.stack.push(v),
+                                Err(msg) => raise!(self, rchunk, "KEY", &msg, line),
+                            }
+                        }
 
                         (Value::Kamus(map), Value::Teks(k)) => {
                             let map = map.borrow();
@@ -2006,6 +2123,103 @@ impl Vm {
                     }
                 }
 
+                Some(OpCode::AmbilIndeksAtauKosong) => {
+                    let index = self.stack.pop().unwrap();
+                    let target = self.stack.pop().unwrap();
+                    match (&target, &index) {
+                        (Value::Daftar(list), Value::Angka(idx)) => {
+                            let idx = idx.round() as i64;
+                            let list = list.borrow();
+                            let len = list.len() as i64;
+                            let actual_idx = if idx < 0 { len + idx } else { idx };
+                            if actual_idx < 0 || actual_idx >= len {
+                                self.stack.push(Value::Kosong);
+                            } else {
+                                self.stack.push(list[actual_idx as usize].clone());
+                            }
+                        }
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Target destructuring indeks harus berupa daftar dan angka",
+                                line
+                            );
+                        }
+                    }
+                }
+
+                Some(OpCode::CekDaftarMinimal) => {
+                    let min_len = self.read_u16(&chunk) as usize;
+                    match self.stack.last() {
+                        Some(Value::Daftar(list)) => {
+                            let len = list.borrow().len();
+                            if len < min_len {
+                                raise!(
+                                    self,
+                                    rchunk,
+                                    "INDEX",
+                                    &format!(
+                                        "Destructuring daftar membutuhkan minimal {} elemen, hanya ada {}",
+                                        min_len, len
+                                    ),
+                                    line
+                                );
+                            }
+                        }
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Target destructuring daftar harus berupa daftar",
+                                line
+                            );
+                        }
+                    }
+                }
+
+                Some(OpCode::SebarDaftar) => {
+                    let src = self.stack.pop().unwrap_or(Value::Kosong);
+                    let Some(dst) = self.stack.last().cloned() else {
+                        raise!(
+                            self,
+                            rchunk,
+                            "RUNTIME",
+                            "Stack kosong saat menyebar daftar",
+                            line
+                        );
+                    };
+                    let Value::Daftar(dst_list) = dst else {
+                        raise!(self, rchunk, "TYPE", "Target sebar bukan daftar", line);
+                    };
+                    match src {
+                        Value::Daftar(s) => {
+                            dst_list.borrow_mut().extend(s.borrow().iter().cloned());
+                        }
+                        Value::Teks(t) => {
+                            dst_list
+                                .borrow_mut()
+                                .extend(t.chars().map(|c| Value::Teks(c.to_string())));
+                        }
+                        Value::Larik(a) => {
+                            dst_list
+                                .borrow_mut()
+                                .extend(a.borrow().data.iter().map(|&n| Value::Angka(n)));
+                        }
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Ekspresi '...sebar' pada daftar harus berupa daftar, teks, atau larik",
+                                line
+                            );
+                        }
+                    }
+                }
+
                 Some(OpCode::BuatKamus) => {
                     let count = self.read_u16(&chunk) as usize;
 
@@ -2022,6 +2236,67 @@ impl Vm {
                     }
 
                     self.stack.push(Value::Kamus(Rc::new(RefCell::new(map))));
+                }
+
+                Some(OpCode::KamusSisa) => {
+                    let count = self.read_u16(&chunk) as usize;
+                    let mut excluded = HashSet::with_capacity(count);
+                    for _ in 0..count {
+                        if let Some(Value::Teks(k)) = self.stack.pop() {
+                            excluded.insert(k);
+                        }
+                    }
+                    let target = self.stack.pop().unwrap_or(Value::Kosong);
+                    match target {
+                        Value::Kamus(map) => {
+                            let mut sisa = HashMap::new();
+                            for (k, v) in map.borrow().iter() {
+                                if !excluded.contains(k) {
+                                    sisa.insert(k.clone(), v.clone());
+                                }
+                            }
+                            self.stack.push(Value::Kamus(Rc::new(RefCell::new(sisa))));
+                        }
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Target destructuring kamus harus berupa kamus",
+                                line
+                            );
+                        }
+                    }
+                }
+
+                Some(OpCode::SebarKamus) => {
+                    let src = self.stack.pop().unwrap_or(Value::Kosong);
+                    let Some(dst) = self.stack.last().cloned() else {
+                        raise!(
+                            self,
+                            rchunk,
+                            "RUNTIME",
+                            "Stack kosong saat menyebar kamus",
+                            line
+                        );
+                    };
+                    match (dst, src) {
+                        (Value::Kamus(d), Value::Kamus(s)) => {
+                            let mut db = d.borrow_mut();
+                            for (k, v) in s.borrow().iter() {
+                                db.insert(k.clone(), v.clone());
+                            }
+                        }
+                        _ => {
+                            raise!(
+                                self,
+                                rchunk,
+                                "TYPE",
+                                "Ekspresi '...sebar' pada kamus harus berupa kamus",
+                                line
+                            );
+                        }
+                    }
                 }
 
                 Some(OpCode::AmbilKunci) => {
@@ -2894,6 +3169,13 @@ impl Vm {
                             }
                         },
 
+                        (Value::Web(w), Value::Teks(k)) => {
+                            match crate::web::lookup_web_member(w, k) {
+                                Ok(v) => self.stack.push(v),
+                                Err(msg) => raise!(self, rchunk, "KEY", &msg, line),
+                            }
+                        }
+
                         (Value::Kamus(map), Value::Teks(k)) => {
                             let map = map.borrow();
 
@@ -2901,6 +3183,9 @@ impl Vm {
                                 self.stack.push(val.clone());
                             } else if k == "panjang" {
                                 self.stack.push(Value::Angka(map.len() as f64));
+                            } else if let Some(mid) = crate::coll_methods::kamus_method_id(k) {
+                                self.stack
+                                    .push(crate::coll_methods::make_method(k, mid, &target));
                             } else {
                                 raise!(
                                     self,
@@ -2917,6 +3202,10 @@ impl Vm {
                                 let len = list.borrow().len();
 
                                 self.stack.push(Value::Angka(len as f64));
+                            } else if let Some(mid) = crate::coll_methods::daftar_method_id(method)
+                            {
+                                self.stack
+                                    .push(crate::coll_methods::make_method(method, mid, &target));
                             } else {
                                 raise!(
                                     self,
@@ -2933,6 +3222,9 @@ impl Vm {
                                 let len = s.chars().count();
 
                                 self.stack.push(Value::Angka(len as f64));
+                            } else if let Some(mid) = crate::coll_methods::teks_method_id(method) {
+                                self.stack
+                                    .push(crate::coll_methods::make_method(method, mid, &target));
                             } else {
                                 raise!(
                                     self,
@@ -3850,11 +4142,13 @@ impl Vm {
                     let catch_ip = (ip as isize + offset as isize) as usize;
 
                     self.handlers.push(Handler {
-                        chunk: rchunk.clone(),
+                        frame_depth: self.frames.len(),
 
                         catch_ip,
 
                         stack_len: self.stack.len(),
+
+                        pending_len: self.pending.len(),
                     });
                 }
 
@@ -3864,12 +4158,12 @@ impl Vm {
 
                 Some(OpCode::Henti) => {
                     let frame = self.frames.pop().unwrap();
-
-                    self.handlers
-                        .retain(|h| !Rc::ptr_eq(&h.chunk, &frame.chunk));
+                    let depth = self.frames.len();
+                    self.handlers.retain(|h| h.frame_depth <= depth);
 
                     self.close_upvalues(frame.stack_base);
 
+                    let had_module = frame.module_path.is_some();
                     if let Some(path) = &frame.module_path {
                         let exports = frame.globals.borrow().values.clone();
 
@@ -3882,10 +4176,18 @@ impl Vm {
                         self.stack.truncate(frame.stack_base);
 
                         self.stack.push(kamus);
+                    } else {
+                        self.stack.truncate(frame.stack_base);
                     }
 
-                    if self.frames.is_empty() {
-                        return Ok(Value::Kosong);
+                    if self.frames.len() == target_depth && self.pending.len() == target_pending_len
+                    {
+                        let hasil = if had_module {
+                            self.stack.pop().unwrap_or(Value::Kosong)
+                        } else {
+                            Value::Kosong
+                        };
+                        return Ok(hasil);
                     }
                 }
 
@@ -3933,28 +4235,109 @@ impl Vm {
         });
     }
 
-    fn raise(
+    pub(crate) fn raise_pub(
         &mut self,
-
         chunk: &Rc<Chunk>,
-
         code: &str,
-
         message: &str,
-
         line: usize,
     ) -> Result<(), EvernightError> {
-        if let Some(pos) = self
+        self.raise(chunk, code, message, line)
+    }
+
+    pub fn panggil_nilai_sinkron(
+        &mut self,
+        func_val: Value,
+        args: Vec<Value>,
+        line: usize,
+    ) -> Result<Value, EvernightError> {
+        let target_depth = self.frames.len();
+        let saved_stack_len = self.stack.len();
+        let saved_handlers_len = self.handlers.len();
+        let saved_pending_len = self.pending.len();
+        let prev_barrier = self.unwind_barrier;
+        self.unwind_barrier = target_depth;
+
+        let rchunk = self
+            .frames
+            .last()
+            .map(|f| f.chunk.clone())
+            .unwrap_or_else(|| Rc::new(Chunk::new()));
+
+        let cleanup_on_err = |vm: &mut Self| {
+            while vm.frames.len() > target_depth {
+                if let Some(frame) = vm.frames.pop() {
+                    if let Some(path) = &frame.module_path {
+                        vm.importing.remove(path);
+                    }
+                    vm.close_upvalues(frame.stack_base);
+                }
+            }
+            vm.handlers.truncate(saved_handlers_len);
+            vm.pending.truncate(saved_pending_len);
+            vm.close_upvalues(saved_stack_len);
+            vm.stack.truncate(saved_stack_len);
+            vm.unwind_barrier = prev_barrier;
+        };
+
+        if let Err(e) = self.panggil_nilai_dengan_args(&rchunk, func_val, args, line) {
+            cleanup_on_err(self);
+            return Err(e);
+        }
+
+        let res = if self.frames.len() == target_depth && self.pending.len() == saved_pending_len {
+            let val = if self.stack.len() > saved_stack_len {
+                self.stack.pop().unwrap_or(Value::Kosong)
+            } else {
+                Value::Kosong
+            };
+            self.stack.truncate(saved_stack_len);
+            Ok(val)
+        } else {
+            self.run_until_frame_depth(target_depth, saved_pending_len)
+        };
+
+        match res {
+            Ok(val) => {
+                self.stack.truncate(saved_stack_len);
+                self.unwind_barrier = prev_barrier;
+                Ok(val)
+            }
+            Err(e) => {
+                cleanup_on_err(self);
+                Err(e)
+            }
+        }
+    }
+
+    fn raise(
+        &mut self,
+        _chunk: &Rc<Chunk>,
+        code: &str,
+        message: &str,
+        line: usize,
+    ) -> Result<(), EvernightError> {
+        let handler_opt = self
             .handlers
-            .iter()
-            .rposition(|h| Rc::ptr_eq(&h.chunk, chunk))
-        {
-            let handler = self.handlers.remove(pos);
+            .last()
+            .filter(|h| h.frame_depth > self.unwind_barrier)
+            .cloned();
 
+        if let Some(handler) = handler_opt {
+            self.handlers.pop();
+
+            while self.frames.len() > handler.frame_depth {
+                if let Some(frame) = self.frames.pop() {
+                    if let Some(path) = &frame.module_path {
+                        self.importing.remove(path);
+                    }
+                    self.close_upvalues(frame.stack_base);
+                }
+            }
+
+            self.pending.truncate(handler.pending_len);
             self.close_upvalues(handler.stack_len);
-
             self.stack.truncate(handler.stack_len);
-
             self.stack.push(Value::Teks(message.to_string()));
 
             if let Some(frame) = self.frames.last_mut() {
@@ -4206,9 +4589,37 @@ impl Vm {
                 }
             }
 
-            23 => Value::Angka(a!(0).min(a!(1))),
+            23 => {
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "min membutuhkan minimal 2 argumen angka",
+                        line,
+                    );
+                }
+                let mut m = a!(0);
+                for i in 1..args.len() {
+                    m = m.min(a!(i));
+                }
+                Value::Angka(m)
+            }
 
-            24 => Value::Angka(a!(0).max(a!(1))),
+            24 => {
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "max membutuhkan minimal 2 argumen angka",
+                        line,
+                    );
+                }
+                let mut m = a!(0);
+                for i in 1..args.len() {
+                    m = m.max(a!(i));
+                }
+                Value::Angka(m)
+            }
 
             25 => Value::Angka(a!(0).sin()),
 
@@ -4218,6 +4629,14 @@ impl Vm {
 
             28 => {
                 let daftar = d_r!(0, "tambah");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "tambah membutuhkan 2 argumen (daftar, nilai)",
+                        line,
+                    );
+                }
 
                 daftar.borrow_mut().push(args[1].clone());
 
@@ -4262,6 +4681,14 @@ impl Vm {
 
             30 => {
                 let daftar = d_r!(0, "hapus");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "hapus membutuhkan 2 argumen (daftar, nilai)",
+                        line,
+                    );
+                }
 
                 let mut list = daftar.borrow_mut();
 
@@ -4444,6 +4871,14 @@ impl Vm {
 
             38 => {
                 let daftar = d_r!(0, "cari");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "cari membutuhkan 2 argumen (daftar, target)",
+                        line,
+                    );
+                }
 
                 let list = daftar.borrow();
 
@@ -4456,6 +4891,14 @@ impl Vm {
 
             39 => {
                 let daftar = d_r!(0, "ada");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "ada membutuhkan 2 argumen (daftar, target)",
+                        line,
+                    );
+                }
 
                 let found = daftar.borrow().iter().any(|x| nilai_sama(x, &args[1]));
 
@@ -4513,6 +4956,14 @@ impl Vm {
 
             47 => {
                 let kamus = k_r!(0, "ada_kunci");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "ada_kunci membutuhkan 2 argumen (kamus, kunci)",
+                        line,
+                    );
+                }
 
                 let found = kamus.borrow().contains_key(&kunci_teks(&args[1]));
 
@@ -4521,6 +4972,14 @@ impl Vm {
 
             48 => {
                 let kamus = k_r!(0, "hapus_kunci");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "hapus_kunci membutuhkan 2 argumen (kamus, kunci)",
+                        line,
+                    );
+                }
 
                 kamus.borrow_mut().remove(&kunci_teks(&args[1]));
 
@@ -4529,6 +4988,14 @@ impl Vm {
 
             49 => {
                 let kamus = k_r!(0, "dapatkan");
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "dapatkan membutuhkan minimal 2 argumen (kamus, kunci)",
+                        line,
+                    );
+                }
 
                 let k = kunci_teks(&args[1]);
 
@@ -5032,6 +5499,30 @@ impl Vm {
                 Value::Daftar(Rc::new(RefCell::new(list)))
             }
 
+            76 => {
+                let nilai = match args.first() {
+                    Some(v) => v,
+                    None => {
+                        return self.raise(rchunk, "TYPE", "panjang membutuhkan 1 argumen", line)
+                    }
+                };
+                match nilai {
+                    Value::Daftar(d) => Value::Angka(d.borrow().len() as f64),
+                    Value::Teks(s) => Value::Angka(s.chars().count() as f64),
+                    Value::Kamus(k) => Value::Angka(k.borrow().len() as f64),
+                    Value::Larik(l) => Value::Angka(l.borrow().panjang() as f64),
+                    Value::Tabel(t) => Value::Angka(t.borrow().jumlah_baris() as f64),
+                    _ => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "panjang() hanya berlaku untuk daftar, teks, kamus, larik, atau tabel",
+                            line,
+                        )
+                    }
+                }
+            }
+
             _ => return self.raise(rchunk, "RUNTIME", "Builtin tak dikenal", line),
         };
 
@@ -5187,6 +5678,18 @@ impl Vm {
 
         line: usize,
     ) -> Result<(), EvernightError> {
+        if module == "json" {
+            let exports = crate::json_mod::buat_modul_json();
+            self.stack.push(exports);
+            return Ok(());
+        }
+
+        if module == "web" {
+            let exports = crate::web::buat_modul_web();
+            self.stack.push(exports);
+            return Ok(());
+        }
+
         if module == "matra" {
             let exports = crate::matra::buat_modul_matra();
 
@@ -5395,15 +5898,20 @@ impl Vm {
             (d, f, Value::Kosong)
         };
 
-        let (min_arity, arity) = match &func {
-            Value::Fungsi(c) => (c.proto.min_arity, c.proto.arity),
+        let (min_arity, arity, is_variadic) = match &func {
+            Value::Fungsi(c) => (c.proto.min_arity, c.proto.arity, c.proto.is_variadic),
 
             _ => unreachable!(),
         };
 
         let butuh_arity = if id == 42 { 2 } else { 1 };
+        let valid_arity = if is_variadic {
+            butuh_arity >= min_arity
+        } else {
+            butuh_arity >= min_arity && butuh_arity <= arity
+        };
 
-        if butuh_arity < min_arity || butuh_arity > arity {
+        if !valid_arity {
             return self.raise(
                 rchunk,
                 "FUNGSI",
@@ -5460,7 +5968,7 @@ impl Vm {
 
         let func = p.func.clone();
 
-        let (chunk, ip, upvalues, fn_globals, min_arity, arity) = match &func {
+        let (chunk, ip, upvalues, fn_globals, min_arity, arity, is_variadic) = match &func {
             Value::Fungsi(c) => (
                 c.proto.chunk.clone(),
                 c.proto.entry_ip(args_to_push.len()),
@@ -5468,6 +5976,7 @@ impl Vm {
                 c.globals.clone(),
                 c.proto.min_arity,
                 c.proto.arity,
+                c.proto.is_variadic,
             ),
 
             _ => unreachable!(),
@@ -5475,13 +5984,27 @@ impl Vm {
 
         let stack_base = self.stack.len();
 
-        if args_to_push.len() < min_arity || args_to_push.len() > arity {
+        let valid_arity = if is_variadic {
+            args_to_push.len() >= min_arity
+        } else {
+            args_to_push.len() >= min_arity && args_to_push.len() <= arity
+        };
+
+        if !valid_arity {
             return Err(EvernightError::bahaya(
                 "FUNGSI",
                 p.line,
                 0,
                 "Jumlah argumen callback tidak sesuai arity fungsi",
             ));
+        }
+
+        if is_variadic {
+            let fixed_count = arity.saturating_sub(1);
+            if args_to_push.len() > fixed_count {
+                let rest: Vec<Value> = args_to_push.drain(fixed_count..).collect();
+                args_to_push.push(Value::Daftar(Rc::new(RefCell::new(rest))));
+            }
         }
 
         self.pending.last_mut().unwrap().terakhir = elemen.clone();
@@ -5553,6 +6076,160 @@ impl Vm {
         self.stack.push(hasil);
 
         Ok(())
+    }
+
+    fn panggil_nilai_dengan_args(
+        &mut self,
+        rchunk: &Rc<Chunk>,
+        func_val: Value,
+        mut args: Vec<Value>,
+        line: usize,
+    ) -> Result<(), EvernightError> {
+        let arg_count = args.len();
+        match func_val {
+            Value::Fungsi(closure) => {
+                let proto = &closure.proto;
+                let fixed_count = if proto.is_variadic {
+                    proto.arity.saturating_sub(1)
+                } else {
+                    proto.arity
+                };
+                if arg_count < proto.min_arity || (!proto.is_variadic && arg_count > proto.arity) {
+                    let msg = if proto.is_variadic {
+                        format!(
+                            "Fungsi '{}' butuh minimal {} argumen, diberikan {}",
+                            proto.name, proto.min_arity, arg_count
+                        )
+                    } else if proto.min_arity == proto.arity {
+                        format!(
+                            "Fungsi '{}' butuh {} argumen, diberikan {}",
+                            proto.name, proto.arity, arg_count
+                        )
+                    } else {
+                        format!(
+                            "Fungsi '{}' butuh {} sampai {} argumen, diberikan {}",
+                            proto.name, proto.min_arity, proto.arity, arg_count
+                        )
+                    };
+                    return self.raise(rchunk, "FUNGSI", &msg, line);
+                }
+
+                let entry_ip = proto.entry_ip(arg_count);
+                if proto.is_variadic && arg_count > fixed_count {
+                    let rest: Vec<Value> = args.drain(fixed_count..).collect();
+                    args.push(Value::Daftar(Rc::new(RefCell::new(rest))));
+                }
+                let stack_base = self.stack.len();
+                self.stack.extend(args);
+                self.frames.push(CallFrame {
+                    chunk: proto.chunk.clone(),
+                    ip: entry_ip,
+                    stack_base,
+                    upvalues: closure.upvalues.clone(),
+                    globals: closure
+                        .globals
+                        .clone()
+                        .unwrap_or_else(|| self.globals.clone()),
+                    module_path: None,
+                });
+                Ok(())
+            }
+            Value::FungsiAsli { name, id } => match id {
+                crate::compiler::expressions::BUILTIN_FN_CETAK => {
+                    let mut line_buf = String::new();
+                    for arg in &args {
+                        line_buf.push_str(&arg.to_string());
+                    }
+                    if let Some(ref mut out) = self.captured_output {
+                        out.push(line_buf);
+                    } else {
+                        println!("{}", line_buf);
+                    }
+                    self.stack.push(Value::Kosong);
+                    Ok(())
+                }
+                crate::compiler::expressions::BUILTIN_FN_BACA
+                | crate::compiler::expressions::BUILTIN_FN_BACA_ANGKA => {
+                    let is_angka = id == crate::compiler::expressions::BUILTIN_FN_BACA_ANGKA;
+                    let prompt = if args.is_empty() {
+                        String::new()
+                    } else if args.len() == 1 {
+                        match &args[0] {
+                            Value::Teks(s) => s.clone(),
+                            _ => {
+                                return self.raise(
+                                    rchunk,
+                                    "TYPE",
+                                    "Prompt baca harus bertipe teks",
+                                    line,
+                                )
+                            }
+                        }
+                    } else {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "baca/baca_angka menerima maksimal 1 argumen (prompt)",
+                            line,
+                        );
+                    };
+                    if !prompt.is_empty() {
+                        print!("{}", prompt);
+                        use std::io::Write;
+                        std::io::stdout().flush().ok();
+                    }
+                    let input = self.read_input_line(line)?;
+                    if is_angka {
+                        match input.trim().parse::<f64>() {
+                            Ok(n) => {
+                                self.stack.push(Value::Angka(n));
+                                Ok(())
+                            }
+                            Err(_) => self.raise(
+                                rchunk,
+                                "NaN",
+                                &format!(
+                                    "'{}' bukan angka yang valid untuk baca_angka",
+                                    input.trim()
+                                ),
+                                line,
+                            ),
+                        }
+                    } else {
+                        self.stack.push(Value::Teks(input.trim().to_string()));
+                        Ok(())
+                    }
+                }
+                crate::compiler::expressions::BUILTIN_FN_BERSIHKAN => {
+                    if let Some(ref mut out) = self.captured_output {
+                        out.push("[BERSIHKAN]".to_string());
+                    } else {
+                        print!("\x1b[2J\x1b[H");
+                        use std::io::Write;
+                        std::io::stdout().flush().ok();
+                    }
+                    self.stack.push(Value::Kosong);
+                    Ok(())
+                }
+                b if (crate::compiler::expressions::BUILTIN_FN_BASE
+                    ..crate::compiler::expressions::BUILTIN_FN_BASE + 100)
+                    .contains(&b) =>
+                {
+                    let bid = (b - crate::compiler::expressions::BUILTIN_FN_BASE) as u8;
+                    self.run_builtin(rchunk, bid, args, line)
+                }
+                _ => self.panggil_fungsi_asli(rchunk, id, &name, args, line),
+            },
+            Value::MetodeAsli { name, id, target } => {
+                self.panggil_metode_asli(rchunk, id, &name, *target, args, line)
+            }
+            _ => self.raise(
+                rchunk,
+                "FUNGSI",
+                &format!("'{}' bukan fungsi", func_val),
+                line,
+            ),
+        }
     }
 
     fn panggil_fungsi_asli(
@@ -8128,6 +8805,148 @@ impl Vm {
                 Ok(())
             }
 
+            crate::json_mod::JSON_FN_URAI => {
+                let s = match args.first() {
+                    Some(Value::Teks(t)) => t.as_str(),
+                    _ => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "json.urai membutuhkan argumen teks",
+                            line,
+                        )
+                    }
+                };
+                match crate::json_mod::urai_teks_json(s) {
+                    Ok(v) => {
+                        self.stack.push(v);
+                        Ok(())
+                    }
+                    Err(e) => self.raise(rchunk, "JSON", &e, line),
+                }
+            }
+
+            crate::json_mod::JSON_FN_TULIS => {
+                let val = match args.first() {
+                    Some(v) => v,
+                    None => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "json.tulis membutuhkan minimal 1 argumen",
+                            line,
+                        )
+                    }
+                };
+                let rapi = match args.get(1) {
+                    Some(Value::Bolean(b)) => *b,
+                    Some(_) => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "Argumen kedua json.tulis (rapi) harus bolean",
+                            line,
+                        )
+                    }
+                    None => false,
+                };
+                match crate::json_mod::tulis_teks_json(val, rapi) {
+                    Ok(teks) => {
+                        self.stack.push(Value::Teks(teks));
+                        Ok(())
+                    }
+                    Err(e) => self.raise(rchunk, "JSON", &e, line),
+                }
+            }
+
+            crate::json_mod::JSON_FN_BACA_FILE => {
+                let path = match args.first() {
+                    Some(Value::Teks(t)) => t.clone(),
+                    _ => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "json.baca_file membutuhkan path teks",
+                            line,
+                        )
+                    }
+                };
+                let resolved = self.resolve_sandbox(&path)?;
+                let isi = match std::fs::read_to_string(&resolved) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        return self.raise(
+                            rchunk,
+                            "FILE",
+                            &format!("Gagal membaca berkas '{}': {}", path, e),
+                            line,
+                        )
+                    }
+                };
+                match crate::json_mod::urai_teks_json(&isi) {
+                    Ok(v) => {
+                        self.stack.push(v);
+                        Ok(())
+                    }
+                    Err(e) => self.raise(rchunk, "JSON", &e, line),
+                }
+            }
+
+            crate::json_mod::JSON_FN_TULIS_FILE => {
+                if args.len() < 2 {
+                    return self.raise(
+                        rchunk,
+                        "TYPE",
+                        "json.tulis_file membutuhkan (path, nilai, rapi?)",
+                        line,
+                    );
+                }
+                let path = match &args[0] {
+                    Value::Teks(t) => t.clone(),
+                    _ => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "Argumen 1 json.tulis_file harus berupa teks path",
+                            line,
+                        )
+                    }
+                };
+                let rapi = match args.get(2) {
+                    Some(Value::Bolean(b)) => *b,
+                    Some(_) => {
+                        return self.raise(
+                            rchunk,
+                            "TYPE",
+                            "Argumen ketiga json.tulis_file (rapi) harus bolean",
+                            line,
+                        )
+                    }
+                    None => true,
+                };
+                let teks = match crate::json_mod::tulis_teks_json(&args[1], rapi) {
+                    Ok(s) => s,
+                    Err(e) => return self.raise(rchunk, "JSON", &e, line),
+                };
+                let resolved = self.resolve_sandbox(&path)?;
+                match std::fs::write(&resolved, teks) {
+                    Ok(()) => {
+                        self.stack.push(Value::Kosong);
+                        Ok(())
+                    }
+                    Err(e) => self.raise(
+                        rchunk,
+                        "FILE",
+                        &format!("Gagal menulis berkas '{}': {}", path, e),
+                        line,
+                    ),
+                }
+            }
+
+            id if crate::web::is_web_fn(id) => {
+                crate::web::panggil_fungsi_web(self, rchunk, id, args, line)
+            }
+
             _ => self.raise(
                 rchunk,
                 "RUNTIME",
@@ -8152,6 +8971,10 @@ impl Vm {
 
         line: usize,
     ) -> Result<(), EvernightError> {
+        if crate::web::is_web_method(id) {
+            return crate::web::panggil_metode_web(self, rchunk, id, name, target, args, line);
+        }
+
         match target {
             Value::Larik(arr_rc) => match id {
                 crate::matra::MATRA_METHOD_KE_DAFTAR => {
@@ -9881,6 +10704,174 @@ impl Vm {
                 ),
             },
 
+            Value::Daftar(list_rc) => {
+                use crate::coll_methods::*;
+                match id {
+                    DAFTAR_METHOD_AMBIL => {
+                        let mut list = list_rc.borrow_mut();
+                        if list.is_empty() {
+                            return self.raise(
+                                rchunk,
+                                "INDEX",
+                                "Tidak dapat mengambil elemen dari daftar kosong",
+                                line,
+                            );
+                        }
+                        let val = if args.is_empty() {
+                            list.pop().unwrap()
+                        } else {
+                            let idx = match &args[0] {
+                                Value::Angka(n) if n.is_finite() && n.fract() == 0.0 => *n as i64,
+                                _ => {
+                                    return self.raise(
+                                        rchunk,
+                                        "TYPE",
+                                        "Indeks metode ambil harus berupa bilangan bulat",
+                                        line,
+                                    )
+                                }
+                            };
+                            let len = list.len() as i64;
+                            let actual = if idx < 0 { len + idx } else { idx };
+                            if actual < 0 || actual >= len {
+                                return self.raise(
+                                    rchunk,
+                                    "INDEX",
+                                    &format!(
+                                        "Indeks {} di luar batas daftar [0..{}]",
+                                        idx,
+                                        len - 1
+                                    ),
+                                    line,
+                                );
+                            }
+                            list.remove(actual as usize)
+                        };
+                        self.stack.push(val);
+                        Ok(())
+                    }
+                    DAFTAR_METHOD_BERSIHKAN => {
+                        list_rc.borrow_mut().clear();
+                        self.stack.push(Value::Kosong);
+                        Ok(())
+                    }
+                    _ => {
+                        let builtin_opt: Option<u8> = match id {
+                            DAFTAR_METHOD_TAMBAH => Some(28),
+                            DAFTAR_METHOD_SISIP => Some(29),
+                            DAFTAR_METHOD_HAPUS => Some(30),
+                            DAFTAR_METHOD_URUTKAN => Some(31),
+                            DAFTAR_METHOD_BALIK => Some(32),
+                            DAFTAR_METHOD_UNIK => Some(33),
+                            DAFTAR_METHOD_JUMLAH => Some(34),
+                            DAFTAR_METHOD_RATA_RATA => Some(35),
+                            DAFTAR_METHOD_GABUNG_LARIK => Some(36),
+                            DAFTAR_METHOD_GABUNG => Some(5),
+                            DAFTAR_METHOD_IRIS => Some(37),
+                            DAFTAR_METHOD_CARI => Some(38),
+                            DAFTAR_METHOD_ADA => Some(39),
+                            DAFTAR_METHOD_PETA => Some(40),
+                            DAFTAR_METHOD_SARING => Some(41),
+                            DAFTAR_METHOD_LIPAT => Some(42),
+                            DAFTAR_METHOD_SETIAP => Some(43),
+                            DAFTAR_METHOD_SALIN => Some(69),
+                            _ => None,
+                        };
+                        if let Some(bid) = builtin_opt {
+                            let mut full_args = Vec::with_capacity(args.len() + 1);
+                            full_args.push(Value::Daftar(list_rc));
+                            full_args.extend(args);
+                            self.run_builtin(rchunk, bid, full_args, line)
+                        } else {
+                            self.raise(
+                                rchunk,
+                                "RUNTIME",
+                                &format!("Metode daftar '{}' tak dikenal", name),
+                                line,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Value::Teks(s) => {
+                use crate::coll_methods::*;
+                match id {
+                    TEKS_METHOD_BALIK => {
+                        let reversed: String = s.chars().rev().collect();
+                        self.stack.push(Value::Teks(reversed));
+                        Ok(())
+                    }
+                    _ => {
+                        let builtin_opt: Option<u8> = match id {
+                            TEKS_METHOD_BESAR => Some(0),
+                            TEKS_METHOD_KECIL => Some(1),
+                            TEKS_METHOD_BERSIH => Some(2),
+                            TEKS_METHOD_POTONG => Some(3),
+                            TEKS_METHOD_PECAH => Some(4),
+                            TEKS_METHOD_GANTI => Some(6),
+                            TEKS_METHOD_MENGANDUNG => Some(7),
+                            TEKS_METHOD_MULAI_DENGAN => Some(8),
+                            TEKS_METHOD_AKHIR_DENGAN => Some(9),
+                            TEKS_METHOD_ULANG => Some(10),
+                            TEKS_METHOD_FORMAT => Some(11),
+                            _ => None,
+                        };
+                        if let Some(bid) = builtin_opt {
+                            let mut full_args = Vec::with_capacity(args.len() + 1);
+                            full_args.push(Value::Teks(s));
+                            full_args.extend(args);
+                            self.run_builtin(rchunk, bid, full_args, line)
+                        } else {
+                            self.raise(
+                                rchunk,
+                                "RUNTIME",
+                                &format!("Metode teks '{}' tak dikenal", name),
+                                line,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Value::Kamus(map_rc) => {
+                use crate::coll_methods::*;
+                match id {
+                    KAMUS_METHOD_BERSIHKAN => {
+                        map_rc.borrow_mut().clear();
+                        self.stack.push(Value::Kosong);
+                        Ok(())
+                    }
+                    _ => {
+                        let builtin_opt: Option<u8> = match id {
+                            KAMUS_METHOD_KUNCI => Some(44),
+                            KAMUS_METHOD_NILAI => Some(45),
+                            KAMUS_METHOD_PASANGAN => Some(46),
+                            KAMUS_METHOD_ADA_KUNCI => Some(47),
+                            KAMUS_METHOD_HAPUS_KUNCI => Some(48),
+                            KAMUS_METHOD_DAPATKAN => Some(49),
+                            KAMUS_METHOD_SETEL => Some(50),
+                            KAMUS_METHOD_GABUNG => Some(51),
+                            KAMUS_METHOD_SALIN => Some(69),
+                            _ => None,
+                        };
+                        if let Some(bid) = builtin_opt {
+                            let mut full_args = Vec::with_capacity(args.len() + 1);
+                            full_args.push(Value::Kamus(map_rc));
+                            full_args.extend(args);
+                            self.run_builtin(rchunk, bid, full_args, line)
+                        } else {
+                            self.raise(
+                                rchunk,
+                                "RUNTIME",
+                                &format!("Metode kamus '{}' tak dikenal", name),
+                                line,
+                            )
+                        }
+                    }
+                }
+            }
+
             _ => self.raise(
                 rchunk,
                 "TYPE",
@@ -10165,6 +11156,8 @@ fn nilai_sama(a: &Value, b: &Value) -> bool {
         (Value::Kamus(x), Value::Kamus(y)) => Rc::ptr_eq(x, y),
 
         (Value::Fungsi(x), Value::Fungsi(y)) => Rc::ptr_eq(x, y),
+
+        (Value::Web(x), Value::Web(y)) => Rc::ptr_eq(x, y),
 
         _ => false,
     }

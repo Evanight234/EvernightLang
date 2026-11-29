@@ -42,6 +42,7 @@ impl Compiler {
             BinaryOp::Dan => OpCode::Dan,
             BinaryOp::Atau => OpCode::Atau,
             BinaryOp::Dalam => OpCode::Dalam,
+            BinaryOp::BukanDalam => unreachable!("BukanDalam ditangani di expressions.rs"),
         };
         self.emit_u8(opcode as u8, line);
     }

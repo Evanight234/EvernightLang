@@ -155,6 +155,29 @@ evernight format halo.eve
 evernight system info
 ```
 
+## Full-Stack Web Mode (`evernight web` & `run web`)
+
+EvernightLanguage `v0.4.0` provides both unified verb-first commands and explicit `evernight web` subcommands to scaffold, run with *SSE Live Reload*, and bundle `"HTML + EvernightLanguage"` applications:
+
+| Command | Description | Options / Variants |
+|---------|-------------|--------------------|
+| `evernight buat <jenis> <nama>` | Unified project scaffolder (`alias: new`) | `web \| kanvas \| fullstack \| api \| app \| notebook` |
+| `evernight run web [target]` | Auto-detect and run Full-Stack / Backend / Frontend web | `--port <n>`, `--tanpa-browser`, `-- [arg...]` |
+| `evernight run march [berkas]` | Unified launcher for March Web Notebook | `--port <n>`, `ekspor <berkas.emlbn>` |
+| `evernight build web [dir]` | Build project into `dist/` (`alias: bangun`) | `-o, --keluar <dir>`, `--komentar` |
+| `evernight web buat <nama>` | Explicitly scaffold a new web project | `--templat frontend \| kanvas \| fullstack \| api` |
+| `evernight web dev [dir]` | Start HTML+Eve dev server + SSE `/__evernight_reload` | `--port <n>`, `--tanpa-browser`, `--maks-permintaan <n>` |
+| `evernight web bangun [dir]` | Compile `.html`/`.eve` project & assets into `dist/` | `-o, --keluar <dir>`, `--komentar` |
+| `evernight web kompilasi <berkas>` | Transpile single `.eve` → JS or `.html` → HTML bundle | `-o, --keluar <berkas>`, `--tanpa-runtime`, `--komentar` |
+
+```text
+evernight buat web aplikasiku
+evernight buat fullstack portal
+evernight run web portal --port 8080
+evernight build web portal
+evernight web kompilasi app.eve -o app.js
+```
+
 ## Common mistakes
 
 - **`ever` vs `evernight`**: the official binary name is `evernight`; `ever pkg`

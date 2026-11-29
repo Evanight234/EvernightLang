@@ -36,6 +36,7 @@ pub struct FunctionProto {
     pub name: String,
     pub arity: usize,
     pub min_arity: usize,
+    pub is_variadic: bool,
     /// `default_offsets[arg_count - min_arity]` = IP awal di `chunk`
     pub default_offsets: Vec<usize>,
     pub chunk: Rc<Chunk>,
@@ -44,8 +45,17 @@ pub struct FunctionProto {
 
 impl FunctionProto {
     pub fn entry_ip(&self, arg_count: usize) -> usize {
-        let idx = arg_count.saturating_sub(self.min_arity);
-        self.default_offsets.get(idx).copied().unwrap_or(0)
+        if self.is_variadic {
+            let fixed_count = self.arity.saturating_sub(1);
+            if arg_count > fixed_count {
+                return self.default_offsets.last().copied().unwrap_or(0);
+            }
+            let idx = arg_count.saturating_sub(self.min_arity);
+            self.default_offsets.get(idx).copied().unwrap_or(0)
+        } else {
+            let idx = arg_count.saturating_sub(self.min_arity);
+            self.default_offsets.get(idx).copied().unwrap_or(0)
+        }
     }
 }
 
@@ -95,6 +105,7 @@ pub enum Value {
         id: u16,
         target: Box<Value>,
     },
+    Web(Rc<RefCell<crate::web::WebObj>>),
 }
 
 impl Value {
@@ -119,7 +130,7 @@ impl Value {
             | Value::Pengoptimal(_)
             | Value::Pelatih(_)
             | Value::Callback(_) => true,
-            Value::FungsiAsli { .. } | Value::MetodeAsli { .. } => true,
+            Value::FungsiAsli { .. } | Value::MetodeAsli { .. } | Value::Web(_) => true,
         }
     }
 
@@ -189,6 +200,7 @@ impl fmt::Display for Value {
             Value::Callback(_) => write!(f, "<callback pelatih>"),
             Value::FungsiAsli { name, .. } => write!(f, "<fungsi asli {}>", name),
             Value::MetodeAsli { name, .. } => write!(f, "<metode {}>", name),
+            Value::Web(w) => write!(f, "{}", crate::web::deskripsi_web_obj(w)),
         }
     }
 }
@@ -239,6 +251,7 @@ impl PartialEq for Value {
                     id: b, target: t2, ..
                 },
             ) => a == b && t1 == t2,
+            (Value::Web(a), Value::Web(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }

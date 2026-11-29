@@ -1,6 +1,12 @@
 use crate::errors::EvernightError;
 use crate::token::{Token, TokenType};
 
+#[derive(Debug, Clone, Copy)]
+struct FStringContext {
+    quote: char,
+    brace_depth: usize,
+}
+
 pub struct Lexer {
     source: Vec<char>,
     start: usize,
@@ -8,6 +14,7 @@ pub struct Lexer {
     line: usize,
     column: usize,
     start_column: usize,
+    fstring_stack: Vec<FStringContext>,
 }
 
 impl Lexer {
@@ -23,6 +30,7 @@ impl Lexer {
             line: 1,
             column: 1,
             start_column: 1,
+            fstring_stack: Vec::new(),
         }
     }
 
@@ -35,6 +43,15 @@ impl Lexer {
             if let Some(token) = self.scan_token()? {
                 tokens.push(token);
             }
+        }
+
+        if !self.fstring_stack.is_empty() {
+            return Err(EvernightError::bahaya(
+                "SYNTAX",
+                self.line,
+                self.column,
+                "Penutup tanda petik f-string tidak ditemukan!",
+            ));
         }
 
         tokens.push(Token::new(TokenType::Eof, "", self.line, self.column));
@@ -64,14 +81,51 @@ impl Lexer {
             // Tanda Baca
             '(' => Ok(Some(self.make_token(TokenType::KurungBuka))),
             ')' => Ok(Some(self.make_token(TokenType::KurungTutup))),
-            '{' => Ok(Some(self.make_token(TokenType::KurawalBuka))),
-            '}' => Ok(Some(self.make_token(TokenType::KurawalTutup))),
+            '{' => {
+                if let Some(ctx) = self.fstring_stack.last_mut() {
+                    ctx.brace_depth += 1;
+                }
+                Ok(Some(self.make_token(TokenType::KurawalBuka)))
+            }
+            '}' => {
+                if let Some(ctx) = self.fstring_stack.last().copied() {
+                    if ctx.brace_depth == 0 {
+                        return self.scan_fstring_segment(ctx.quote, false);
+                    }
+                    if let Some(last_mut) = self.fstring_stack.last_mut() {
+                        last_mut.brace_depth -= 1;
+                    }
+                }
+                Ok(Some(self.make_token(TokenType::KurawalTutup)))
+            }
             '[' => Ok(Some(self.make_token(TokenType::SikuBuka))),
             ']' => Ok(Some(self.make_token(TokenType::SikuTutup))),
             ',' => Ok(Some(self.make_token(TokenType::Koma))),
             ':' => Ok(Some(self.make_token(TokenType::TitikDua))),
-            '.' => Ok(Some(self.make_token(TokenType::Titik))),
+            '.' => {
+                if self.peek() == '.' && self.peek_next() == '.' {
+                    self.advance();
+                    self.advance();
+                    Ok(Some(self.make_token(TokenType::TitikTiga)))
+                } else {
+                    Ok(Some(self.make_token(TokenType::Titik)))
+                }
+            }
             ';' => Ok(Some(self.make_token(TokenType::TitikKoma))),
+            '?' => {
+                if self.match_char('?') {
+                    Ok(Some(self.make_token(TokenType::TanyaTanya)))
+                } else if self.match_char('.') {
+                    Ok(Some(self.make_token(TokenType::TanyaTitik)))
+                } else {
+                    Err(EvernightError::bahaya(
+                        "SYNTAX",
+                        self.line,
+                        self.start_column,
+                        "Karakter tak terduga '?', apakah maksud Anda '??' atau '?.'?",
+                    ))
+                }
+            }
 
             // Operator Aritmatika & Penugasan
             '+' => {
@@ -160,6 +214,12 @@ impl Lexer {
                 }
             }
 
+            // F-string literal f"..." atau f'...'
+            'f' if self.peek() == '"' || self.peek() == '\'' => {
+                let quote = self.advance();
+                self.scan_fstring_segment(quote, true)
+            }
+
             // String Literal
             '"' | '\'' => self.string(c),
 
@@ -176,6 +236,115 @@ impl Lexer {
                 format!("Karakter tidak dikenal: '{}'", c),
             )),
         }
+    }
+
+    fn scan_fstring_segment(
+        &mut self,
+        quote: char,
+        is_start: bool,
+    ) -> Result<Option<Token>, EvernightError> {
+        let mut value = String::new();
+        let token_line = self.line;
+
+        while !self.is_at_end() {
+            let c = self.peek();
+            if c == quote {
+                self.advance();
+                let lexeme: String = self.source[self.start..self.current].iter().collect();
+                let ttype = if is_start {
+                    TokenType::TeksFormatUtuh(value)
+                } else {
+                    self.fstring_stack.pop();
+                    TokenType::TeksFormatAkhir(value)
+                };
+                return Ok(Some(Token::new(
+                    ttype,
+                    lexeme,
+                    token_line,
+                    self.start_column,
+                )));
+            }
+
+            if c == '{' {
+                self.advance();
+                if self.peek() == '{' {
+                    self.advance();
+                    value.push('{');
+                    continue;
+                }
+                let lexeme: String = self.source[self.start..self.current].iter().collect();
+                let ttype = if is_start {
+                    self.fstring_stack.push(FStringContext {
+                        quote,
+                        brace_depth: 0,
+                    });
+                    TokenType::TeksFormatMulai(value)
+                } else {
+                    TokenType::TeksFormatTengah(value)
+                };
+                return Ok(Some(Token::new(
+                    ttype,
+                    lexeme,
+                    token_line,
+                    self.start_column,
+                )));
+            }
+
+            if c == '}' {
+                self.advance();
+                if self.peek() == '}' {
+                    self.advance();
+                    value.push('}');
+                    continue;
+                }
+                return Err(EvernightError::bahaya(
+                    "SYNTAX",
+                    self.line,
+                    self.column.saturating_sub(1),
+                    "Kurung kurawal penutup '}' tunggal tidak valid dalam f-string; gunakan '}}'",
+                ));
+            }
+
+            if c == '\n' {
+                self.advance();
+                self.line += 1;
+                self.column = 1;
+                value.push('\n');
+                continue;
+            }
+
+            if c == '\\' {
+                self.advance();
+                if self.is_at_end() {
+                    break;
+                }
+                match self.peek() {
+                    'n' => value.push('\n'),
+                    't' => value.push('\t'),
+                    'r' => value.push('\r'),
+                    '\\' => value.push('\\'),
+                    '"' => value.push('"'),
+                    '\'' => value.push('\''),
+                    other => {
+                        value.push('\\');
+                        value.push(other);
+                    }
+                }
+                if !self.is_at_end() {
+                    self.advance();
+                }
+                continue;
+            }
+
+            value.push(self.advance());
+        }
+
+        Err(EvernightError::bahaya(
+            "SYNTAX",
+            self.line,
+            self.start_column,
+            "Penutup tanda petik f-string tidak ditemukan!",
+        ))
     }
 
     fn string(&mut self, quote: char) -> Result<Option<Token>, EvernightError> {
@@ -420,7 +589,7 @@ mod tests {
 
     #[test]
     fn test_operators() {
-        let source = "+ += - -= * *= ** / /= % == != < <= > >= && || !";
+        let source = "+ += - -= * *= ** / /= % == != < <= > >= && || ! ?? ?. ...";
         let mut lexer = Lexer::new(source);
         let tokens = lexer.scan_tokens().unwrap();
 
@@ -444,10 +613,43 @@ mod tests {
             TokenType::DanSimbol,
             TokenType::AtauSimbol,
             TokenType::Seru,
+            TokenType::TanyaTanya,
+            TokenType::TanyaTitik,
+            TokenType::TitikTiga,
             TokenType::Eof,
         ];
 
         let actual: Vec<TokenType> = tokens.into_iter().map(|t| t.token_type).collect();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn test_fstring_tokens_dan_nested() {
+        let source = r#"f"Halo {nama}, {{total}}: {1 + 2}!" f"polos""#;
+        let mut lexer = Lexer::new(source);
+        let tokens = lexer.scan_tokens().unwrap();
+        let types: Vec<TokenType> = tokens.into_iter().map(|t| t.token_type).collect();
+        assert_eq!(
+            types,
+            vec![
+                TokenType::TeksFormatMulai("Halo ".into()),
+                TokenType::Identifier("nama".into()),
+                TokenType::TeksFormatTengah(", {total}: ".into()),
+                TokenType::Angka(1.0),
+                TokenType::Tambah,
+                TokenType::Angka(2.0),
+                TokenType::TeksFormatAkhir("!".into()),
+                TokenType::TeksFormatUtuh("polos".into()),
+                TokenType::Eof,
+            ]
+        );
+
+        // Nested f-string dan dict literal dalam f-string
+        let nested = r#"f"isi: {f'sub {x}'} dan { {"a": 1}["a"] }""#;
+        let tokens_n = Lexer::new(nested).scan_tokens().unwrap();
+        assert!(matches!(
+            tokens_n.first().unwrap().token_type,
+            TokenType::TeksFormatMulai(_)
+        ));
     }
 }

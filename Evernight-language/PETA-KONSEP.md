@@ -68,3 +68,9 @@ Infrastruktur deployment, installer, dan standar komunitas:
 Materi pembelajaran langkah-demi-langkah bagi pengembang:
 - **Tutorial (Tahap 1 - 9)**: Dari dasar cetak halo dunia hingga proyek mini komprehensif.
 - **Panduan**: Panduan sintaksis, pemformat kode (`evernight format`), linter (`evernight lint`), dan package manager (`evernight pkg`).
+
+---
+
+## 🌐 6. Ekosistem Web Full-Stack (Fase 10)
+Arsitektur web penuh *Everything Indonesian Language* (`Paket B` + `"HTML + EvernightLanguage"`):
+- [[WEB_FULLSTACK]] — Arsitektur terpadu Backend HTTP/1.1 murni Rust (`impor "web"` + `impor "json"`), Frontend `crates/evernight_web` (AST→ES2022 JS, `<script type="text/evernight">`, `<style type="text/evernight">`, modul `dom`/`gaya`/`kanvas`/`animasi`), CLI `evernight web` (`buat`/`dev`/`bangun`/`kompilasi`), mekanisme sandbox keamanan, serta 4 aplikasi demo nyata (`examples/web/`).

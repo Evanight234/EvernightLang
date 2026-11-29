@@ -1,0 +1,153 @@
+# Demo Backend Web Server Murni Rust (`impor "web"`) + Sintaks Paket B
+# Jalankan uji mandiri: evernight run examples/web_server_demo.eve -- --uji
+# Jalankan server nyata di 127.0.0.1:8080: evernight run examples/web_server_demo.eve
+
+impor "web"
+
+tetap status_dibuat = angka("201")
+tetap status_kosong = angka("204")
+tetap status_buruk = angka("400")
+tetap status_hilang = angka("404")
+
+fungsi daftarkan_halaman_ssr(app, state) {
+    tetap template_beranda = "<!doctype html><html><head><meta charset='utf-8'><title>{{ judul }}</title></head><body><h1>{{ judul }}</h1><p>Total tugas: {{ total }}</p><ul>{% untuk t dalam daftar %}<li>#{{ t.id }} - {{ t.judul }} ({% jika t.selesai %}Selesai{% lainnya %}Aktif{% akhir %})</li>{% akhir %}</ul></body></html>"
+
+    app.get("/", fungsi() {
+        variabel semua = state.items
+        kembali web.render(template_beranda, {
+            "judul": "Papan Tugas <Evernight>",
+            "total": panjang(semua),
+            "daftar": semua,
+        })
+    })
+}
+
+fungsi daftarkan_baca_tugas(api, state) {
+    api.get("/tugas", fungsi(req) {
+        variabel { kueri } = req
+        variabel mode = kueri.dapatkan("selesai", "semua")
+        variabel daftar_hasil = jika mode == "ya" {
+            [t untuk t dalam state.items jika t.selesai]
+        } lainnya_jika mode == "belum" {
+            [t untuk t dalam state.items jika bukan t.selesai]
+        } lainnya {
+            state.items
+        }
+        kembali { "jumlah": panjang(daftar_hasil), "data": daftar_hasil }
+    })
+
+    api.get("/tugas/:id", fungsi(req, res) {
+        variabel { param } = req
+        variabel target = param.id
+        variabel temuan = [t untuk t dalam state.items jika teks(t.id) == target]
+        jika panjang(temuan) == 0 {
+            kembali res.status(status_hilang).json({ "galat": f"Tugas #{target} tidak ditemukan" })
+        }
+        kembali temuan[0]
+    })
+}
+
+fungsi daftarkan_tulis_tugas(api, state) {
+    api.post("/tugas", fungsi(req, res) {
+        variabel muatan = kosong
+        coba {
+            muatan = req.json()
+        } tangkap (err) {
+            kembali res.status(status_buruk).json({ "galat": f"JSON tidak valid: {err}" })
+        }
+        variabel judul_tugas = muatan?.dapatkan("judul", "") ?? ""
+        jika judul_tugas == "" {
+            kembali res.status(status_buruk).json({ "galat": "Kolom 'judul' wajib diisi" })
+        }
+        state.seq = state.seq + 1
+        variabel status_item = muatan?.dapatkan("selesai", salah) ?? salah
+        variabel baru = { "id": state.seq, "judul": judul_tugas, "selesai": status_item }
+        state.items.tambah(baru)
+        kembali res.status(status_dibuat).json(baru)
+    })
+
+    api.delete("/tugas/:id", fungsi(req, res) {
+        variabel target = req.param.id
+        variabel sebelum = panjang(state.items)
+        state.items = [t untuk t dalam state.items jika teks(t.id) != target]
+        jika panjang(state.items) == sebelum {
+            kembali res.status(status_hilang).json({ "galat": f"Tugas #{target} tidak ditemukan" })
+        }
+        kembali { "dihapus": target }
+    })
+}
+
+fungsi buat_aplikasi() {
+    variabel app = web.aplikasi()
+    variabel state = {
+        "seq": 2,
+        "items":[
+        { "id": 1, "judul": "Rancang Router Parametrik", "selesai": benar },
+        { "id": 2, "judul": "Tambah SSR Template Aman XSS", "selesai": salah },
+        ],
+    }
+
+    app.gunakan(web.cors())
+    app.gunakan(fungsi(req, res, berikutnya) {
+        res.kepala("X-Jalur", req.jalur)
+        res.kepala("X-Ditenagai-Oleh", "EvernightWeb")
+        kembali berikutnya()
+    })
+
+    daftarkan_halaman_ssr(app, state)
+    variabel api = app.grup("/api")
+    daftarkan_baca_tugas(api, state)
+    daftarkan_tulis_tugas(api, state)
+
+    app.saat_tidak_ditemukan(fungsi(req, res) {
+        kembali res.status(status_hilang).json({ "galat": "Rute tidak ditemukan", "jalur": req.jalur })
+    })
+
+    kembali app
+}
+
+fungsi jalankan_uji(app) {
+    variabel r_ssr = app.simulasikan("GET", "/")
+    pastikan (r_ssr.ok)
+    pastikan ("&lt;Evernight&gt;" dalam r_ssr.isi)
+    pastikan (r_ssr.ambil_kepala("x-ditenagai-oleh") == "EvernightWeb")
+
+    variabel r_semua = app.simulasikan("GET", "/api/tugas")
+    pastikan (r_semua.ok)
+    pastikan (r_semua.json().jumlah == 2)
+
+    variabel r_list = app.simulasikan("GET", "/api/tugas?selesai=ya")
+    pastikan (r_list.ok)
+    pastikan (r_list.json().jumlah == 1)
+
+    variabel r_post = app.simulasikan("POST", "/api/tugas", {
+        "json": { "judul": "Uji Live Server" },
+    })
+    pastikan (r_post.status == status_dibuat)
+    pastikan (r_post.json().id == 3)
+
+    variabel r_satu = app.simulasikan("GET", "/api/tugas/3")
+    pastikan (r_satu.ok)
+    pastikan (r_satu.json().judul == "Uji Live Server")
+
+    variabel r_opt = app.simulasikan("OPTIONS", "/api/tugas")
+    pastikan (r_opt.status == status_kosong)
+    pastikan (r_opt.ambil_kepala("access-control-allow-origin") == "*")
+
+    variabel r_hapus = app.simulasikan("DELETE", "/api/tugas/3")
+    pastikan (r_hapus.ok)
+    pastikan (r_hapus.json().dihapus == "3")
+
+    variabel r_hilang = app.simulasikan("GET", "/tidak-ada")
+    pastikan (r_hilang.status == status_hilang)
+    pastikan (r_hilang.json().jalur == "/tidak-ada")
+
+    cetak("Uji mandiri demo web server berhasil (8/8 skenario lulus).")
+}
+
+variabel app = buat_aplikasi()
+jika "--uji" dalam argumen() {
+    jalankan_uji(app)
+} lainnya {
+    app.jalankan()
+}

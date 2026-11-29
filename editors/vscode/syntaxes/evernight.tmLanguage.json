@@ -35,6 +35,42 @@
     "string": {
       "patterns": [
         {
+          "name": "string.interpolated.double.eve",
+          "begin": "f\"",
+          "end": "\"",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.eve" } },
+          "endCaptures":   { "0": { "name": "punctuation.definition.string.end.eve" } },
+          "patterns": [
+            { "name": "constant.character.escape.eve", "match": "\\\\.|\\{\\{|\\}\\}" },
+            {
+              "name": "meta.embedded.expression.eve",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.eve" } },
+              "endCaptures":   { "0": { "name": "punctuation.section.embedded.end.eve" } },
+              "patterns": [{ "include": "$self" }]
+            }
+          ]
+        },
+        {
+          "name": "string.interpolated.single.eve",
+          "begin": "f'",
+          "end": "'",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.eve" } },
+          "endCaptures":   { "0": { "name": "punctuation.definition.string.end.eve" } },
+          "patterns": [
+            { "name": "constant.character.escape.eve", "match": "\\\\.|\\{\\{|\\}\\}" },
+            {
+              "name": "meta.embedded.expression.eve",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.eve" } },
+              "endCaptures":   { "0": { "name": "punctuation.section.embedded.end.eve" } },
+              "patterns": [{ "include": "$self" }]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.eve",
           "begin": "\"",
           "end": "\"",
@@ -105,7 +141,7 @@
     },
     "keyword_kontrol": {
       "name": "keyword.control.eve",
-      "match": "\\b(jika|lainnya_jika|lainnya|selama|untuk|dari|sampai|dalam|berhenti|lanjut|kembali|cocok|kasus|bawaan|coba|tangkap|akhirnya|lempar|pastikan|impor|sebagai|hapus|cetak|baca)\\b"
+      "match": "\\b(jika|lainnya_jika|lainnya|selama|untuk|dari|sampai|dalam|berhenti|lanjut|kembali|maka|cocok|kasus|bawaan|coba|tangkap|akhirnya|lempar|pastikan|impor|sebagai|hapus|cetak|baca)\\b"
     },
     "keyword_deklarasi": {
       "name": "keyword.declaration.eve",
@@ -136,6 +172,14 @@
         {
           "name": "keyword.operator.range.eve",
           "match": "\\.\\.\\.?"
+        },
+        {
+          "name": "keyword.operator.nullish.eve",
+          "match": "\\?\\?"
+        },
+        {
+          "name": "keyword.operator.optional-chaining.eve",
+          "match": "\\?\\."
         }
       ]
     },

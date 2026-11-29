@@ -151,6 +151,29 @@ evernight format halo.eve
 evernight system info
 ```
 
+## Mode Web Full-Stack (`evernight web` & `run web`)
+
+EvernightLanguage `v0.4.0` menyediakan perintah ringkas berpola aksi-dulu maupun subperintah eksplisit `evernight web` untuk membuat, menjalankan dengan *Live Reload SSE*, dan membundel aplikasi `"HTML + EvernightLanguage"`:
+
+| Perintah | Keterangan | Opsi / Varian |
+|----------|------------|---------------|
+| `evernight buat <jenis> <nama>` | Buat proyek baru terpadu (`alias: new`) | `web \| kanvas \| fullstack \| api \| app \| notebook` |
+| `evernight run web [target]` | Jalankan web dengan auto-deteksi (Full-Stack / Backend / Frontend) | `--port <n>`, `--tanpa-browser`, `-- [arg...]` |
+| `evernight run march [berkas]` | Jalankan Web Notebook March (`alias` terpadu) | `--port <n>`, `ekspor <berkas.emlbn>` |
+| `evernight build web [dir]` | Bangun proyek ke `dist/` (`alias: bangun`) | `-o, --keluar <dir>`, `--komentar` |
+| `evernight web buat <nama>` | Buat proyek web secara eksplisit | `--templat frontend \| kanvas \| fullstack \| api` |
+| `evernight web dev [dir]` | Jalankan server dev HTML+Eve + SSE `/__evernight_reload` | `--port <n>`, `--tanpa-browser`, `--maks-permintaan <n>` |
+| `evernight web bangun [dir]` | Kompilasi proyek `.html`/`.eve` & aset ke `dist/` | `-o, --keluar <dir>`, `--komentar` |
+| `evernight web kompilasi <berkas>` | Transpilasi `.eve` → JS atau `.html` → HTML terpaket | `-o, --keluar <berkas>`, `--tanpa-runtime`, `--komentar` |
+
+```text
+evernight buat web aplikasiku
+evernight buat fullstack portal
+evernight run web portal --port 8080
+evernight build web portal
+evernight web kompilasi app.eve -o app.js
+```
+
 ## Kesalahan umum
 
 - **`ever` vs `evernight`** — nama biner resmi adalah `evernight`; `ever pkg` hanyalah nama lain untuk `evernight pkg` yang masih dipakai di sebagian teks bantuan.

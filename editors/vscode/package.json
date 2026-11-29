@@ -2,7 +2,7 @@
   "name": "evernight-language",
   "displayName": "EvernightLanguage",
   "description": "Bahasa pemrograman Indonesia: syntax highlighting, tema Nusantara, snippet, dan autocomplete.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "Satriyo",
   "author": {
     "name": "Satriyo"
@@ -53,6 +53,13 @@
         "language": "evernight",
         "scopeName": "source.eve",
         "path": "./syntaxes/evernight.tmLanguage.json"
+      },
+      {
+        "scopeName": "evernight.html.injection",
+        "path": "./syntaxes/evernight-html-injection.tmLanguage.json",
+        "injectTo": [
+          "text.html.basic"
+        ]
       }
     ],
     "themes": [

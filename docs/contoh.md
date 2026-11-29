@@ -96,6 +96,23 @@ cetak("Faktorial:", hasil)
 Faktorial:120
 ```
 
+## Contoh Sintaks Modern & Web Full-Stack
+
+| Berkas / Proyek | Cakupan Fitur | Cara Menjalankan / Menguji |
+|-----------------|---------------|----------------------------|
+| `examples/paket_b_sintaks_modern.eve` | Interpolasi `f"..."`, destructuring, `jika`/`maka`, `??`, `?.`, spread/variadic, komprehensi, `impor "json"` | `evernight examples/paket_b_sintaks_modern.eve` |
+| `examples/web_server_demo.eve` | Server HTTP backend `impor "web"`, router, middleware, SSR HTML template & uji `app.simulasikan()` | `evernight run examples/web_server_demo.eve -- --uji` |
+| `examples/web/api_tugas/server.eve` | REST API CRUD tugas (`web` + `json` + CORS + error middleware) | `evernight run examples/web/api_tugas/server.eve -- --uji` |
+| `examples/web/ui_modern/` | UI dashboard reaktif murni `"HTML + EvernightLanguage"` (`dom` + `gaya` + SPA `#/tentang`) | `evernight web dev examples/web/ui_modern` |
+| `examples/web/animasi_objek/` | Studio kanvas 2D interaktif 60 FPS (`kanvas` + `animasi.tween` + `animasi.pegas` + partikel) | `evernight web dev examples/web/animasi_objek` |
+| `examples/web/fullstack_app/` | Aplikasi catatan full-stack: backend `server.eve` + API `/api/catatan` + klien `publik/` | `evernight run examples/web/fullstack_app/server.eve -- --uji` |
+
+```text
+evernight run examples/web/api_tugas/server.eve -- --uji
+evernight web dev examples/web/ui_modern --port 4173
+evernight web dev examples/web/animasi_objek --port 4174
+```
+
 ## Kesalahan umum
 
 - **Salah folder** → `BAHAYA [FILE] Berkas ... tidak ditemukan`. Pindah dulu ke root proyek.

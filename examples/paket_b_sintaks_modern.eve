@@ -1,0 +1,71 @@
+# Contoh Lengkap Paket B — Sintaks Modern & JSON (EvernightLanguage v0.3+)
+
+impor "json"
+
+fungsi rangkum(label, awal = 1, ...angka_sisa) {
+    variabel total = awal
+    untuk n dalam angka_sisa {
+        total += n
+    }
+    kembali f"{label}: {total}"
+}
+
+fungsi demo_ekspresi_dan_destruktur() {
+    # B1: Interpolasi string (`f"..."` & `f'...'`) dan escape `{{}}`
+    variabel bahasa = "Evernight"
+    variabel versi = 3
+    variabel sapaan = f"Halo dari {bahasa} {{v0.{versi}}}"
+    variabel ringkas = f'Panjang sapaan = {panjang(sapaan)}'
+    cetak(sapaan, "|", ringkas)
+
+    # B2: Destructuring daftar & kamus (shorthand, alias, default, sisa `...`)
+    variabel [pertama, kedua = 10, ...sisa_list] = [1, 2, 3, 4]
+    variabel profil = { "nama": "Sari", "kota": "Bandung", "peran": "insinyur" }
+    variabel { nama, umur: usia_pakai = 10, ...meta } = profil
+    cetak(f"Destruktur -> {pertama}, {kedua}, sisa={sisa_list}, {nama} ({usia_pakai}), meta={meta}")
+
+    # B3: `jika`-ekspresi (blok & ringkas `maka`), `??`, dan optional chaining `?.`
+    variabel skor = 8
+    variabel predikat = jika skor >= 8 maka "unggul" lainnya "baik"
+    variabel status_blok = jika skor > 5 {
+        variabel bonus = skor * 2
+        f"lolos ({bonus})"
+    } lainnya {
+        "ulang"
+    }
+    variabel tamu = kosong
+    variabel nama_tampil = tamu?.profil?.nama ?? "Pengunjung"
+    cetak(f"Kontrol -> {predikat}, {status_blok}, tamu={nama_tampil}")
+}
+
+fungsi demo_koleksi_dan_json() {
+    # B4: Variadic & spread (`[...a]`, `{...k}`, `f(...xs)`)
+    variabel angka_a = [1, 2]
+    variabel angka_b = [3, 4]
+    variabel semua = [0, ...angka_a, ...angka_b, 5]
+    variabel konfig_awal = { "tema": "gelap", "bahasa": "id" }
+    variabel kustom = { ...konfig_awal, "bahasa": "id-ID", "grid": 4 }
+    cetak(rangkum("Jumlah", ...semua), "| kustom =", kustom)
+
+    # B5: Komprehensi daftar & kamus (terisolasi & dengan filter)
+    variabel genap_kuadrat = [x * x untuk x dalam semua jika x % 2 == 0]
+    variabel pasangan = [["apel", 2], ["jeruk", 0], ["mangga", 5]]
+    variabel stok_aktif = { k: v * 10 untuk [k, v] dalam pasangan jika v > 0 }
+    cetak("Komprehensi ->", genap_kuadrat, stok_aktif)
+
+    # B6: Pengulangan koleksi, `dalam` / `bukan dalam`, & sintaks metode
+    variabel pemisah = "-" * 4
+    variabel ada_apel = "apel" dalam stok_aktif
+    variabel bukan_durian = "durian" bukan dalam stok_aktif
+    variabel daftar_metode = [3, 1, 2].urutkan().peta(fungsi(n) { kembali n * 2 })
+    variabel kata = "  Nusantara Modern  ".bersih().kecil().pecah(" ")
+    cetak(pemisah, ada_apel, bukan_durian, daftar_metode, kata)
+
+    # Modul JSON (`impor "json"`)
+    variabel paket_json = json.tulis({ "bahasa": "Evernight", "stok": stok_aktif }, benar)
+    variabel terurai = json.urai(paket_json)
+    cetak("JSON =", terurai?.["bahasa"], terurai?.["stok"]?.["mangga"])
+}
+
+demo_ekspresi_dan_destruktur()
+demo_koleksi_dan_json()
