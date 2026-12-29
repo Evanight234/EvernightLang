@@ -192,7 +192,7 @@ pub fn laporan_klasifikasi(y_asli: &[f64], y_pred: &[f64]) -> Result<String, Str
         s.push_str(&row);
     }
 
-    s.push_str("\n");
+    s.push('\n');
     s.push_str(&format!(
         "     akurasi                           {:.2}        {:>4}\n",
         acc, total_samples

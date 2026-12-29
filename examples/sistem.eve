@@ -13,16 +13,16 @@ cetak("Env hilang (bawaan): ", env("EVN_CONTOH_HILANG", "nilai.sementara"))
 atur_env("EVN_CONTOH", "menyala")
 cetak("Setelah atur_env: ", env("EVN_CONTOH", "kosong"))
 
-cetak("File ada (file ini): ", ada_file("examples/sistem.eve"))
+cetak("File ada (file ini): ", ada_file("sistem.eve"))
 
-variabel jalur = "examples/contoh_berkas.txt"
+variabel jalur = "contoh_berkas.txt"
 tulis_file(jalur, "Halo dari EvernightLanguage!\nBaris kedua.")
 cetak("Isi berkas: ")
 cetak(baca_file(jalur))
 cetak("File ada setelah tulis: ", ada_file(jalur))
 
 coba {
-    cetak(baca_file("examples/berkas_tidak_ada.eve"))
+    cetak(baca_file("berkas_tidak_ada.eve"))
 } tangkap (pesan) {
     cetak("Tangkap [FILE]: ", pesan)
 }

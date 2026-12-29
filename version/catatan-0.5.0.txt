@@ -1,0 +1,15 @@
+EvernightLanguage 0.5.0 — Windows x64
+
+Runtime
+- VM dapat melepas siklus referensi antara fungsi, lingkungan global, dan koleksi.
+- Pencetakan daftar rekursif dibatasi. Penggabungan teks menyalin lebih sedikit data.
+- ada_file() mengembalikan salah bila direktori tidak ada.
+- Batas pengulangan teks juga berlaku untuk ulang_teks().
+
+March
+- Validasi Host, Origin, dan nama notebook. Permintaan HTTP dibatasi hingga 16 MiB.
+- Penyimpanan memakai berkas sementara dan menampilkan kesalahan jika gagal.
+
+Pengembangan
+- Jalankan dev-local.ps1 dari PowerShell untuk menyimpan hasil build di komputer, bukan USB.
+- Versi bytecode tetap v3. Jalankan hanya notebook dan skrip yang Anda percaya.

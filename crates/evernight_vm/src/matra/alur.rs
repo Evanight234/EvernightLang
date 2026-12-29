@@ -69,12 +69,9 @@ impl PipaKerja {
         };
 
         for (_nama, step) in &self.tahapan {
-            match step {
-                Value::Transformer(t_rc) => {
-                    let trans = t_rc.borrow();
-                    current_x = trans.transformasi(&current_x)?;
-                }
-                _ => {}
+            if let Value::Transformer(t_rc) = step {
+                let trans = t_rc.borrow();
+                current_x = trans.transformasi(&current_x)?;
             }
         }
 
@@ -95,11 +92,9 @@ impl PipaKerja {
                     let trans = t_rc.borrow();
                     current_x = trans.transformasi(&current_x)?;
                 }
-                Value::Model(m_rc) => {
-                    if i == n - 1 {
-                        let res = m_rc.borrow().prediksi(&current_x)?;
-                        return Ok(Value::Larik(Rc::new(RefCell::new(res))));
-                    }
+                Value::Model(m_rc) if i == n - 1 => {
+                    let res = m_rc.borrow().prediksi(&current_x)?;
+                    return Ok(Value::Larik(Rc::new(RefCell::new(res))));
                 }
                 _ => {}
             }

@@ -6,7 +6,7 @@ urutan: 3
 
 # Mulai dalam 5 Menit
 
-Prasyarat: `evernight --versi` sudah menampilkan `EvernightLanguage v0.3.0` (lihat [Instalasi](instalasi.md)).
+Prasyarat: `evernight --versi` sudah menampilkan `EvernightLanguage v0.5.0` (lihat [Instalasi](instalasi.md)).
 
 ## Langkah 1 — Tulis program pertama
 
@@ -119,7 +119,7 @@ evernight
 ```
 
 ```text
-EvernightLanguage REPL (v0.3.0)
+EvernightLanguage REPL (v0.5.0)
 Ketik kode Evernight atau  :bantuan  untuk daftar perintah,  :keluar  untuk selesai.
 
 eve> cetak(2 + 3)

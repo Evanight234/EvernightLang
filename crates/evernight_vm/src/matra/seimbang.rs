@@ -105,6 +105,10 @@ impl Smote {
                 for i in 0..count {
                     let idx_i = indices[i];
                     let mut distances: Vec<(f64, usize)> = Vec::with_capacity(count - 1);
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for j in 0..count {
                         if i == j {
                             continue;

@@ -2011,6 +2011,10 @@ fn parse_cors_cfg(val: &Value) -> (String, String, String, bool) {
     (asal, metode, kepala, kredensial)
 }
 
+#[expect(
+    clippy::type_complexity,
+    reason = "Pertahankan bentuk API dan representasi data yang ada."
+)]
 fn parse_client_opts(
     opt: Option<&Value>,
 ) -> Result<(Vec<(String, String)>, Vec<u8>, u64, bool), String> {

@@ -134,9 +134,9 @@ cetak("")
 # ------------------------------------------------------------------------------
 cetak("=== 7. PENYETELAN HYPERPARAMETER (PENCARIAN KISI) ===")
 variabel kisi = mt.tala.PencarianKisi({
-    "kecepatan_belajar": [0.001, 0.01, 0.1],
-    "kedalaman_pohon": [3, 5],
-    "jumlah_estimator": [50, 100]
+    "kecepatan_belajar":[0.001, 0.01, 0.1],
+    "kedalaman_pohon":[3, 5],
+    "jumlah_estimator":[50, 100]
 })
 
 cetak("Total kombinasi parameter yang dibangun: ", kisi.jumlah)

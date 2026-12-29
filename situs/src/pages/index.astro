@@ -1,6 +1,9 @@
 ---
 import Base from '../layouts/Base.astro';
 
+import { readFileSync } from 'node:fs';
+const versi = readFileSync(process.cwd() + '/../version/version', 'utf8').trim();
+
 const slides = [
   {
     judul: 'Faktorial dalam Tujuh Baris',
@@ -123,7 +126,7 @@ const slides = [
     teks: 'Penutupan leksikal sejati, parameter default per panggilan, irisan teks & daftar [awal:akhir:langkah], konstanta tetap, serta impor selektif dalam satu bahasa.',
     teksEn: 'True lexical closures, per-call default parameters, [start:end:step] text & list slicing, tetap constants, and selective imports built right in.',
     kode: [
-      '<span class="tok-c"># Closure, slicing, &amp; impor selektif (v0.3.0)</span>',
+      '<span class="tok-c"># Closure, slicing, &amp; impor selektif</span>',
       '<span class="tok-k">dari</span> <span class="tok-s">"matematika"</span> <span class="tok-k">impor</span> <span class="tok-f">akar</span>',
       '<span class="tok-k">tetap</span> kata = <span class="tok-s">"Evernight"</span>',
       '',
@@ -171,6 +174,11 @@ const slides = [
 
       <!-- Judul + paragraf + indikator slide -->
       <div class="lg:col-span-5 order-1 lg:order-2">
+        <a href="/unduh" class="inline-flex items-center gap-2 mb-5 text-sm font-semibold text-[#C9B8FF] hover:underline">
+          <span>v{versi}</span><span aria-hidden="true">·</span>
+          <span data-en="Memory fixes and safer notebook saves">Perbaikan memori dan penyimpanan notebook</span>
+          <span aria-hidden="true">→</span>
+        </a>
         <div class="min-h-[14rem] sm:min-h-[12.5rem]">
           {slides.map((s, i) => (
             <div class="slide-item" data-slide={i} hidden={i !== 0}>

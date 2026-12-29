@@ -353,7 +353,7 @@ pub fn proses_permintaan(
             }
             RawHttpResponse::json_str(
                 500,
-                &evernight_core::json::Json::Objek(vec![
+                evernight_core::json::Json::Objek(vec![
                     (
                         "kode".to_string(),
                         evernight_core::json::Json::Teks(err.code),
@@ -528,10 +528,8 @@ fn coba_static_mounts(
             Some(req_path.trim_start_matches('/'))
         } else if req_path == mount.prefix {
             Some("")
-        } else if let Some(rest) = req_path.strip_prefix(&format!("{}/", mount.prefix)) {
-            Some(rest)
         } else {
-            None
+            req_path.strip_prefix(&format!("{}/", mount.prefix))
         };
 
         let Some(rel) = rel_opt else {
@@ -555,7 +553,7 @@ fn layani_berkas_statis(vm: &Vm, dir_rel: &str, rel_path: &str) -> Option<RawHtt
         .split(['/', '\\'])
         .filter(|s| !s.is_empty() && *s != ".")
         .collect();
-    if clean_segments.iter().any(|&s| s == "..") {
+    if clean_segments.contains(&"..") {
         return Some(RawHttpResponse::text(
             403,
             "Akses berkas ditolak (traversal path)",

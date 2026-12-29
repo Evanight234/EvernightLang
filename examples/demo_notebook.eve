@@ -24,11 +24,11 @@ cetak("Pustaka Matra berhasil diimpor ke dalam Kernel March!")
 
 # --- [Sel 4 | sel_04] ---
 variabel data_siswa = mt.tabel({
-    "id": [1, 2, 3, 4, 5],
-    "nama": ["Dewi", "Arif", "Raka", "Siti", "Budi"],
-    "jam_belajar": [3.5, 6.0, 4.2, 5.8, 2.0],
-    "kehadiran": [85.0, 92.5, 78.0, 95.0, 70.0],
-    "nilai_ujian": [78.5, 95.0, 82.0, 91.5, 65.0]
+    "id":[1, 2, 3, 4, 5],
+    "nama":["Dewi", "Arif", "Raka", "Siti", "Budi"],
+    "jam_belajar":[3.5, 6.0, 4.2, 5.8, 2.0],
+    "kehadiran":[85.0, 92.5, 78.0, 95.0, 70.0],
+    "nilai_ujian":[78.5, 95.0, 82.0, 91.5, 65.0]
 })
 data_siswa
 

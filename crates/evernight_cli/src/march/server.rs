@@ -7,11 +7,11 @@
 use super::kernel::MarchKernel;
 use super::notebook::MarchNotebook;
 use crate::json::{self, Json};
+use evernight_vm::web::http;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 const INDEX_HTML: &str = include_str!("aset/index.html");
 
@@ -60,13 +60,13 @@ pub fn mulai_server(
     };
 
     let url = format!("http://127.0.0.1:{}", port);
-    let state = Arc::new(Mutex::new(MarchServerState {
+    let mut state = MarchServerState {
         kernel: MarchKernel::new(working_dir.clone()),
         notebook,
         notebook_path: notebook_path.clone(),
         working_dir: working_dir.clone(),
         port,
-    }));
+    };
 
     // 3. Cetak banner Colab style ke terminal
     println!("======================================================================");
@@ -91,8 +91,7 @@ pub fn mulai_server(
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
-                let state_clone = Arc::clone(&state);
-                tangani_koneksi(stream, state_clone);
+                tangani_koneksi(stream, &mut state);
             }
             Err(e) => {
                 eprintln!("[March Server] Kesalahan koneksi TCP: {}", e);
@@ -103,41 +102,63 @@ pub fn mulai_server(
     Ok(())
 }
 
-fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>>) {
+fn tangani_koneksi(mut stream: TcpStream, state: &mut MarchServerState) {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(2500)));
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(2500)));
-    let mut buffer = [0u8; 8192];
-    let bytes_read = match stream.read(&mut buffer) {
-        Ok(n) if n > 0 => n,
-        _ => return,
-    };
-
-    let request_str = String::from_utf8_lossy(&buffer[..bytes_read]);
-    let mut lines = request_str.lines();
-    let request_line = match lines.next() {
-        Some(l) => l,
-        None => return,
-    };
-
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    if parts.len() < 2 {
+    let Ok(Some((head, initial))) = http::baca_bagian_kepala(&mut stream, true) else {
         return;
-    }
-
-    let method = parts[0];
-    let path = parts[1];
-
-    // Ekstraksi body jika ada (untuk POST)
-    let body = if method == "POST" {
-        if let Some(pos) = request_str.find("\r\n\r\n") {
-            &request_str[pos + 4..]
-        } else {
-            ""
-        }
-    } else {
-        ""
     };
-
+    let mut lines = head.lines();
+    let mut parts = lines.next().unwrap_or_default().split_whitespace();
+    let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
+        return;
+    };
+    let Ok(headers) = http::urai_baris_header(&lines.collect::<Vec<_>>()) else {
+        return;
+    };
+    if !lokal(&headers, state.port) {
+        return kirim_respon(
+            &mut stream,
+            403,
+            "Forbidden",
+            "text/plain",
+            "Asal permintaan tidak diizinkan",
+        );
+    }
+    if headers.contains_key("transfer-encoding")
+        || headers
+            .get("content-length")
+            .is_some_and(|v| v.contains(','))
+    {
+        return kirim_respon(
+            &mut stream,
+            400,
+            "Bad Request",
+            "text/plain",
+            "Header tidak valid",
+        );
+    }
+    let raw = match http::baca_tubuh_http(&mut stream, initial, &headers, 16 * 1024 * 1024, false) {
+        Ok(data) => data,
+        Err(e) => {
+            return kirim_respon(
+                &mut stream,
+                e.status,
+                "Request Error",
+                "text/plain",
+                "Isi permintaan tidak valid atau terlalu besar",
+            )
+        }
+    };
+    let Ok(body) = std::str::from_utf8(&raw) else {
+        return kirim_respon(
+            &mut stream,
+            400,
+            "Bad Request",
+            "text/plain",
+            "UTF-8 tidak valid",
+        );
+    };
     // Routing
     if method == "OPTIONS" {
         kirim_respon(&mut stream, 204, "No Content", "text/plain", "");
@@ -155,7 +176,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
             );
         }
         ("GET", "/api/status") => {
-            let state = state_arc.lock().unwrap();
             let json = Json::Objek(vec![
                 ("status".to_string(), Json::Teks("ok".to_string())),
                 ("port".to_string(), Json::Angka(state.port as f64)),
@@ -177,7 +197,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
             );
         }
         ("GET", "/api/berkas") => {
-            let state = state_arc.lock().unwrap();
             let files_json = pindai_berkas_lokal(&state.working_dir);
             kirim_respon(
                 &mut stream,
@@ -188,7 +207,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
             );
         }
         ("GET", "/api/notebook") => {
-            let state = state_arc.lock().unwrap();
             let nb_json = state.notebook.ke_json();
             kirim_respon(
                 &mut stream,
@@ -251,7 +269,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
                 return;
             }
 
-            let mut state = state_arc.lock().unwrap();
             state.working_dir = path;
             let files_json = pindai_berkas_lokal(&state.working_dir);
             let res = Json::Objek(vec![
@@ -297,7 +314,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
 
             if let Some(folder_terpilih) = folder_opt {
                 let path = std::path::PathBuf::from(&folder_terpilih);
-                let mut state = state_arc.lock().unwrap();
                 state.working_dir = path;
                 let files_json = pindai_berkas_lokal(&state.working_dir);
                 let res = Json::Objek(vec![
@@ -351,8 +367,16 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
                 return;
             }
 
-            let mut state = state_arc.lock().unwrap();
             let file_path = state.working_dir.join(&target_nama);
+            if !nama_aman(&target_nama) || file_path.is_symlink() {
+                return kirim_respon(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    "application/json",
+                    r#"{"error":"Nama notebook tidak valid"}"#,
+                );
+            }
             match MarchNotebook::muat_dari_berkas(&file_path) {
                 Ok(nb) => {
                     state.kernel.reset();
@@ -408,11 +432,36 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
                 nama.trim().to_string()
             };
 
-            let mut state = state_arc.lock().unwrap();
             let file_path = state.working_dir.join(&final_name);
+            if !nama_aman(&final_name) || file_path.is_symlink() {
+                return kirim_respon(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    "application/json",
+                    r#"{"error":"Nama notebook tidak valid"}"#,
+                );
+            }
             let folder_str = state.working_dir.to_string_lossy().to_string();
             let nb = MarchNotebook::baru(&final_name, &folder_str);
-            let _ = nb.simpan_ke_berkas(&file_path);
+            if file_path.exists() {
+                return kirim_respon(
+                    &mut stream,
+                    409,
+                    "Conflict",
+                    "application/json",
+                    r#"{"sukses":false,"pesan":"Nama sudah digunakan"}"#,
+                );
+            }
+            if nb.simpan_ke_berkas(&file_path).is_err() {
+                return kirim_respon(
+                    &mut stream,
+                    500,
+                    "Save Failed",
+                    "application/json",
+                    r#"{"sukses":false,"pesan":"Gagal menyimpan notebook"}"#,
+                );
+            }
 
             state.kernel.reset();
             state.notebook = nb;
@@ -453,7 +502,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
                 }
             };
 
-            let mut state = state_arc.lock().unwrap();
             let (urutan, keluaran) = state.kernel.jalankan_sel(&kode);
 
             // Perbarui sel di notebook dan simpan ke disk otomatis
@@ -465,7 +513,19 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
                     break;
                 }
             }
-            let _ = state.notebook.simpan_ke_berkas(&state.notebook_path);
+            if state
+                .notebook
+                .simpan_ke_berkas(&state.notebook_path)
+                .is_err()
+            {
+                return kirim_respon(
+                    &mut stream,
+                    500,
+                    "Save Failed",
+                    "application/json",
+                    r#"{"sukses":false,"pesan":"Gagal menyimpan notebook"}"#,
+                );
+            }
 
             let res_json = Json::Objek(vec![
                 ("sukses".to_string(), Json::Bolean(true)),
@@ -485,9 +545,16 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
             match parsed_req {
                 Ok(json_nb) => match MarchNotebook::dari_json(&json_nb) {
                     Ok(nb) => {
-                        let mut state = state_arc.lock().unwrap();
+                        if nb.simpan_ke_berkas(&state.notebook_path).is_err() {
+                            return kirim_respon(
+                                &mut stream,
+                                500,
+                                "Save Failed",
+                                "application/json",
+                                r#"{"sukses":false,"pesan":"Gagal menyimpan notebook"}"#,
+                            );
+                        }
                         state.notebook = nb;
-                        let _ = state.notebook.simpan_ke_berkas(&state.notebook_path);
                         kirim_respon(
                             &mut stream,
                             200,
@@ -520,7 +587,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
             }
         }
         ("POST", "/api/kernel/reset") => {
-            let mut state = state_arc.lock().unwrap();
             state.kernel.reset();
             kirim_respon(
                 &mut stream,
@@ -531,7 +597,6 @@ fn tangani_koneksi(mut stream: TcpStream, state_arc: Arc<Mutex<MarchServerState>
             );
         }
         ("GET", "/api/ekspor") => {
-            let state = state_arc.lock().unwrap();
             let skrip_eve = state.notebook.ekspor_ke_eve();
             kirim_respon(
                 &mut stream,
@@ -564,9 +629,9 @@ fn kirim_respon(
         "HTTP/1.1 {} {}\r\n\
 Content-Type: {}\r\n\
 Content-Length: {}\r\n\
-Access-Control-Allow-Origin: *\r\n\
-Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-Access-Control-Allow-Headers: Content-Type\r\n\
+X-Content-Type-Options: nosniff\r\n\
+X-Frame-Options: DENY\r\n\
+Cache-Control: no-store\r\n\
 Connection: close\r\n\
 \r\n",
         status_code,
@@ -627,5 +692,41 @@ fn buka_peramban_web(url: &str) {
     #[cfg(not(windows))]
     {
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn lokal(h: &std::collections::HashMap<String, String>, port: u16) -> bool {
+    let Some(host) = h.get("host") else {
+        return false;
+    };
+    (host == &format!("127.0.0.1:{port}") || host == &format!("localhost:{port}"))
+        && h.get("origin")
+            .is_none_or(|o| o == &format!("http://{host}"))
+        && h.get("sec-fetch-site")
+            .is_none_or(|s| matches!(s.as_str(), "same-origin" | "none"))
+}
+fn nama_aman(n: &str) -> bool {
+    n.to_ascii_lowercase().ends_with(".emlbn") && !n.contains(['/', '\\', ':', '\0'])
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn asal_lokal() {
+        let mut h = std::collections::HashMap::from([("host".into(), "127.0.0.1:8000".into())]);
+        assert!(lokal(&h, 8000));
+        h.insert("origin".into(), "https://example.org".into());
+        assert!(!lokal(&h, 8000));
+        h.insert("origin".into(), "http://127.0.0.1:8000".into());
+        assert!(lokal(&h, 8000));
+        h.insert("host".into(), "example.org:8000".into());
+        assert!(!lokal(&h, 8000));
+    }
+    #[test]
+    fn nama_lokal() {
+        assert!(nama_aman("Data saya.emlbn"));
+        for bad in ["../a.emlbn", r"C:\x.emlbn", "x.txt", "x:stream.emlbn"] {
+            assert!(!nama_aman(bad));
+        }
     }
 }

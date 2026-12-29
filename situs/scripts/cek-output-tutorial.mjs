@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const EXE = 'E:/EvernightLang/paket/evernight-0.1.0-windows-x64/bin/evernight.exe';
-const DIR = 'E:/EvernightLang/docs/tutorial';
+import { fileURLToPath } from 'node:url';
+
+const EXE = fileURLToPath(new URL('../../version/evernight.exe', import.meta.url));
+const DIR = fileURLToPath(new URL('../../docs/tutorial/', import.meta.url));
 
 // input tiap program interaktif (dari teks tutorial)
 const INPUT = {
@@ -31,7 +33,7 @@ let beda = 0;
 const files = ['01', '02', '03', '04', '05', '06', '07', '08', '09'];
 for (const n of files) {
   const f = `${DIR}/${n}-${{ '01': 'halo-dunia', '02': 'variabel-tipe', '03': 'percabangan', '04': 'perulangan', '05': 'fungsi', '06': 'daftar-kamus', '07': 'string-matematika', '08': 'konsol-file', '09': 'kesalahan' }[n]}.md`;
-  const body = readFileSync(f, 'utf8');
+  const body = readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
   const kode = blok(body, '## Contoh lengkap', 'eve');
   const harap = blok(body, 'Output yang diharapkan', '');
   if (!kode || !harap) { console.log(`- ${n}: dilewati`); continue; }

@@ -9,3 +9,12 @@ members = [
     "crates/evernight_web",
 ]
 resolver = "2"
+
+# Batasi artefak debug di media portabel; simbol baris tetap tersedia.
+[profile.dev]
+debug = 1
+incremental = false
+
+[profile.test]
+debug = 1
+incremental = false

@@ -1,5 +1,5 @@
 ---
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import Base from '../layouts/Base.astro';
 
@@ -16,6 +16,11 @@ const repo = 'https://github.com/Evanight234/EvernightLang/raw/main/paket';
 const urlZip = `${repo}/evernight-${versi}-windows-x64.zip`;
 const urlSetup = `${repo}/evernight-${versi}-windows-x64/setup/Setup.exe`;
 
+const paket = 'evernight-' + versi + '-windows-x64';
+const ukuran = (file: string) => (statSync(join(process.cwd(), '..', 'paket', file)).size / 1048576).toFixed(1);
+const ukuranZip = ukuran(paket + '.zip');
+const ukuranSetup = ukuran(paket + '/setup/Setup.exe');
+const urlExe = 'https://github.com/Evanight234/EvernightLang/raw/main/version/evernight.exe';
 const barisSha = sha
   .split('\n')
   .map((b) => b.trim())
@@ -30,6 +35,12 @@ const barisSha = sha
   <section class="bg-[#F1EDFB] border-b border-[#7F77DD]/25">
     <div class="max-w-5xl mx-auto px-5 md:px-8 py-12 text-center">
       <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-[#1C1B22]" data-i18n="unduh.judul">Unduh Evernight</h1>
+      <p class="mt-3 font-mono text-sm text-[#5B54B8]">v{versi} · Windows x64</p>
+      <p class="mt-4 mx-auto max-w-2xl text-[#464052]" data-en="The VM now reclaims cyclic references. March writes notebooks to a temporary file before replacing the previous copy.">VM kini melepaskan referensi melingkar. March menyimpan notebook ke berkas sementara sebelum mengganti salinan lama.</p>
+      <div class="mt-5 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-semibold text-[#5B54B8]">
+        <a class="underline" href={urlExe} data-en="Download evernight.exe">Unduh evernight.exe</a>
+        <a class="underline" href={'https://github.com/Evanight234/EvernightLang/blob/main/version/catatan-' + versi + '.txt'} data-en="Release notes">Catatan rilis</a>
+      </div>
     </div>
   </section>
 
@@ -40,17 +51,17 @@ const barisSha = sha
         <span class="w-10 h-10 rounded-xl bg-[#7F77DD]/12 text-[#7F77DD] flex items-center justify-center font-bold">↓</span>
         <div>
           <h2 class="font-bold text-lg text-[#1C1B22]" data-i18n="unduh.cepat">Cepat</h2>
-          <p class="text-[13px] text-[#6B6880]" data-i18n="unduh.cepat_desc">Ekstrak ZIP lalu jalankan install.cmd untuk pasang otomatis.</p>
+          <p class="text-[13px] text-[#6B6880]" data-i18n="unduh.cepat_desc">Jalankan langsung dari folder hasil ekstraksi tanpa instalasi.</p>
         </div>
       </div>
       <div class="mt-5 rounded-lg bg-[#15151E] p-4 font-mono text-[12.5px] leading-relaxed text-[#E6E6F2]">
         <div><span class="text-[#6B7280]">1.</span> <span data-en="download">unduh</span> <span class="text-[#38BDF8]">evernight-{versi}-windows-x64.zip</span></div>
         <div><span class="text-[#6B7280]">2.</span> <span data-en="extract to">ekstrak ke</span> <span class="text-[#FBBF24]">C:\Evernight</span></div>
-        <div><span class="text-[#6B7280]">3.</span> <span data-en="run">jalankan</span> <span class="text-[#C9B8FF]">install.cmd</span></div>
+        <div><span class="text-[#6B7280]">3.</span> <span data-en="run">jalankan</span> <span class="text-[#C9B8FF]">.\bin\evernight.exe --versi</span></div>
       </div>
       <a href={urlZip} class="mt-5 inline-flex items-center justify-center gap-2 rounded-lg bg-[#7F77DD] px-5 py-3 text-sm font-semibold text-white hover:bg-[#6C64CF] transition-colors shadow-[0_0_20px_rgba(127,119,221,0.3)]">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span data-en="Download ZIP (8.6 MB)">Unduh ZIP (8,6 MB)</span>
+        <span data-en={'Download ZIP (' + ukuranZip + ' MiB)'}>Unduh ZIP ({ukuranZip.replace(".", ",")} MiB)</span>
       </a>
     </div>
 
@@ -71,7 +82,7 @@ const barisSha = sha
       </div>
       <a href={urlSetup} class="mt-5 inline-flex items-center justify-center gap-2 rounded-lg bg-[#1C1B22] px-5 py-3 text-sm font-semibold text-white hover:bg-[#2E2A3D] transition-colors">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span data-en="Download Setup.exe (12.2 MB)">Unduh Setup.exe (12,2 MB)</span>
+        <span data-en={'Download Setup.exe (' + ukuranSetup + ' MiB)'}>Unduh Setup.exe ({ukuranSetup.replace(".", ",")} MiB)</span>
       </a>
     </div>
   </section>

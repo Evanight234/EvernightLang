@@ -389,7 +389,7 @@ fn baca_body_chunked(
 
         while buf.len() - pos < chunk_len + 2 {
             // Bisa berakhir `\n` atau `\r\n`, cek paling tidak `chunk_len + 1`.
-            if buf.len() - pos >= chunk_len + 1 && buf[pos + chunk_len] == b'\n' {
+            if buf.len() - pos > chunk_len && buf[pos + chunk_len] == b'\n' {
                 break;
             }
             if !isi_buffer_stream(stream, &mut buf)? {

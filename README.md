@@ -12,11 +12,16 @@ fungsi utama() {
 }
 ```
 
-**Versi Aktif: v0.3.0**
+**Versi Aktif: v0.5.0**
 
-- **Ekosistem**: Compiler bytecode v2 (59 opcode) + VM + isolasi modul `GlobalEnv` (murni Rust, zero external dependencies).
+[Catatan rilis](version/catatan-0.5.0.txt) · [Panduan instalasi](docs/instalasi.md) · [SHA-256](paket/SHA256SUMS.txt)
+
+Untuk pengembangan dari USB, jalankan PowerShell: `.\dev-local.ps1 test --workspace --locked`. Cache build disimpan di komputer.
+
+- **Ekosistem**: Compiler bytecode v3 + VM + isolasi modul `GlobalEnv` (inti bahasa dalam Rust).
 - **Inti Bahasa (Paket A)**: Slicing `a[awal:akhir:langkah]`, parameter default per pemanggilan, *shallow immutability* konstanta `tetap`, impor selektif dua gaya + alias `sebagai`, logika *short-circuit* boolean murni, dan *closure* leksikal sejati (capture per iterasi loop `untuk`).
 - **Pustaka Data Science & ML**: Pustaka `Matra` (`matra.larik`, `matra.tabel`, `matra.grafik`, `matra.model`, `matra.syaraf`, `matra.pelatih`).
+- **Web**: backend HTTP dan kompilasi frontend HTML + Evernight ke JavaScript.
 - **Web Notebook**: **March** (`evernight march`) interaktif dengan format `.emlbn` dan antarmuka web modern Colab Dark Mode.
 - **Tooling**: REPL interaktif, Language Server (`evernight-lsp`), linter, formatter, package manager, GUI installer, ekstensi VS Code.
 

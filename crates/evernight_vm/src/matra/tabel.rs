@@ -190,6 +190,10 @@ impl MatraTabel {
 
             let mut kolom = vec![Vec::with_capacity(rows); cols];
             for r in 0..rows {
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for c in 0..cols {
                     kolom[c].push(Value::Angka(larik.data[r * cols + c]));
                 }
@@ -628,7 +632,7 @@ impl MatraTabel {
 
     /// Menghasilkan tabel ringkasan statistik deskriptif untuk semua kolom numerik.
     pub fn deskripsi(&self) -> Self {
-        let stats_names = vec![
+        let stats_names = [
             "hitung".to_string(),
             "rata_rata".to_string(),
             "std".to_string(),
@@ -845,6 +849,10 @@ impl MatraTabel {
         let mut kolom: Vec<Vec<Value>> = vec![Vec::with_capacity(n_baris); n_kolom];
 
         for row in baris_data {
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+            )]
             for c_idx in 0..n_kolom {
                 let text_val = row.get(c_idx).map(|s| s.as_str()).unwrap_or("");
                 let value = if text_val.is_empty()
@@ -951,6 +959,10 @@ impl fmt::Display for MatraTabel {
         };
 
         for &r in &baris_tampil {
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+            )]
             for c in 0..n_kolom {
                 let cell_len = self.kolom[c][r].to_string().len();
                 lebar_kolom[c] = lebar_kolom[c].max(cell_len);
@@ -997,6 +1009,10 @@ impl fmt::Display for MatraTabel {
             }
 
             write!(f, "│")?;
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+            )]
             for c in 0..n_kolom {
                 let text = self.kolom[c][r].to_string();
                 write!(f, " {:<width$} │", text, width = lebar_kolom[c])?;

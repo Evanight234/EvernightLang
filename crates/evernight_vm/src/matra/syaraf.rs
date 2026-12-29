@@ -9,7 +9,6 @@ use std::io::{BufRead, BufReader, Write};
 use std::rc::Rc;
 
 /// Generator angka acak LCG deterministik untuk inisialisasi bobot dan dropout
-
 struct SimpleRng {
     state: u64,
 }
@@ -42,7 +41,6 @@ impl SimpleRng {
 }
 
 /// Struktur Parameter pembawa bobot atau bias dengan pelacakan gradien
-
 #[derive(Debug, Clone, PartialEq)]
 
 pub struct Parameter {
@@ -78,9 +76,11 @@ impl Parameter {
 }
 
 /// Jenis-jenis lapisan jaringan syaraf tiruan
-
 #[derive(Debug, Clone, PartialEq)]
-
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Pertahankan bentuk API dan representasi data yang ada."
+)]
 pub enum JenisLapisan {
     Linear {
         in_fitur: usize,
@@ -120,7 +120,6 @@ pub enum JenisLapisan {
 }
 
 /// Struktur pembungkus lapisan jaringan syaraf tiruan
-
 #[derive(Debug, Clone, PartialEq)]
 
 pub struct MatraLapisan {
@@ -129,7 +128,6 @@ pub struct MatraLapisan {
 
 impl MatraLapisan {
     /// Membuat lapisan Linear dengan inisialisasi bobot He / Xavier uniform
-
     pub fn linear(in_fitur: usize, out_fitur: usize, seed: Option<u64>) -> Self {
         let mut rng = SimpleRng::new(seed.unwrap_or(42));
 
@@ -207,7 +205,6 @@ impl MatraLapisan {
     }
 
     /// Forward pass untuk satu lapisan
-
     pub fn maju(&mut self, input: &MatraArray, training: bool) -> Result<MatraArray, String> {
         match &mut self.jenis {
             JenisLapisan::Linear {
@@ -390,7 +387,6 @@ impl MatraLapisan {
     }
 
     /// Backward pass untuk satu lapisan: menghitung gradien ke input dan mengakumulasikan gradien ke bobot/bias
-
     pub fn mundur(&mut self, grad_output: &MatraArray) -> Result<MatraArray, String> {
         match &mut self.jenis {
             JenisLapisan::Linear {
@@ -609,7 +605,6 @@ impl MatraLapisan {
     }
 
     /// Mengembalikan referensi mutable ke parameter lapisan
-
     pub fn parameter_mut(&mut self) -> Vec<&mut Parameter> {
         match &mut self.jenis {
             JenisLapisan::Linear { bobot, bias, .. } => vec![bobot, bias],
@@ -620,7 +615,6 @@ impl MatraLapisan {
 }
 
 /// Struktur Jaringan Syaraf Tiruan Sekuensial (Multi-Layer Perceptron)
-
 #[derive(Debug, Clone, PartialEq)]
 
 pub struct MatraJaringan {
@@ -647,7 +641,6 @@ impl MatraJaringan {
     }
 
     /// Menjalankan forward pass berurutan melalui semua lapisan
-
     pub fn maju(&mut self, input: &MatraArray) -> Result<MatraArray, String> {
         let mut curr = input.clone();
 
@@ -659,7 +652,6 @@ impl MatraJaringan {
     }
 
     /// Menjalankan backward pass berurutan terbalik
-
     pub fn mundur(&mut self, grad_output: &MatraArray) -> Result<MatraArray, String> {
         let mut curr = grad_output.clone();
 
@@ -671,7 +663,6 @@ impl MatraJaringan {
     }
 
     /// Melakukan prediksi dalam mode evaluasi
-
     pub fn prediksi(&mut self, input: &MatraArray) -> Result<MatraArray, String> {
         let prev_mode = self.training;
 
@@ -685,7 +676,6 @@ impl MatraJaringan {
     }
 
     /// Mengumpulkan seluruh parameter mutable
-
     pub fn parameter_mut(&mut self) -> Vec<&mut Parameter> {
         let mut params = Vec::new();
 
@@ -699,7 +689,6 @@ impl MatraJaringan {
     }
 
     /// Mengosongkan akumulasi gradien pada semua parameter
-
     pub fn nol_gradien(&mut self) {
         for p in self.parameter_mut() {
             p.nol_gradien();
@@ -707,7 +696,6 @@ impl MatraJaringan {
     }
 
     /// Menyimpan bobot parameter model ke format berkas `.matra`
-
     pub fn simpan<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<(), String> {
         let mut f = File::create(&path).map_err(|e| {
             format!(
@@ -748,7 +736,6 @@ impl MatraJaringan {
     }
 
     /// Memuat bobot parameter dari berkas `.matra`
-
     pub fn muat<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<(), String> {
         let f = File::open(&path).map_err(|e| {
             format!(
@@ -820,7 +807,6 @@ impl MatraJaringan {
 }
 
 /// Fungsi Kerugian (Loss Functions)
-
 #[derive(Debug, Clone, PartialEq)]
 
 pub enum JenisLoss {
@@ -857,7 +843,6 @@ impl MatraLoss {
     }
 
     /// Menghitung nilai scalar loss
-
     pub fn hitung(&self, pred: &MatraArray, target: &MatraArray) -> Result<f64, String> {
         if pred.data.len() != target.data.len() {
             return Err(format!(
@@ -927,7 +912,6 @@ impl MatraLoss {
     }
 
     /// Menghitung gradien loss terhadap prediksi: dL/d(pred)
-
     pub fn gradien(&self, pred: &MatraArray, target: &MatraArray) -> Result<MatraArray, String> {
         if pred.data.len() != target.data.len() {
             return Err("Ukuran prediksi dan target harus sama untuk gradien loss".to_string());
@@ -994,7 +978,6 @@ impl MatraLoss {
 }
 
 /// Pengoptimal Jaringan Syaraf
-
 #[derive(Debug, Clone, PartialEq)]
 
 pub enum JenisOptimizer {
@@ -1090,7 +1073,6 @@ impl MatraOptimizer {
     }
 
     /// Mengosongkan akumulasi gradien
-
     pub fn nol_gradien(&mut self) -> Result<(), String> {
         self.model.borrow_mut().nol_gradien();
 
@@ -1098,7 +1080,6 @@ impl MatraOptimizer {
     }
 
     /// Melakukan update parameter (step)
-
     pub fn langkah(&mut self) -> Result<(), String> {
         let mut model_ref = self.model.borrow_mut();
 
@@ -1119,6 +1100,10 @@ impl MatraOptimizer {
                         velocities[idx] = vec![0.0; p.data.len()];
                     }
 
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for i in 0..p.data.len() {
                         let g = p.grad[i];
 

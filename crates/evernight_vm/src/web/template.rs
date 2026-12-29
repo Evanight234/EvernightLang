@@ -41,6 +41,10 @@ enum TplNode {
     Include(String),
 }
 
+#[expect(
+    clippy::type_complexity,
+    reason = "Pertahankan bentuk API dan representasi data yang ada."
+)]
 pub fn render_template_str(
     template: &str,
     data: &Value,
@@ -287,6 +291,10 @@ fn parse_for_node(tokens: &[TplTok], idx: usize) -> Result<(TplNode, usize), Str
     ))
 }
 
+#[expect(
+    clippy::type_complexity,
+    reason = "Pertahankan bentuk API dan representasi data yang ada."
+)]
 fn eval_nodes(
     nodes: &[TplNode],
     data: &Value,
@@ -455,7 +463,7 @@ fn eval_dan(s: &str, data: &Value, locals: &[HashMap<String, Value>]) -> Result<
     eval_banding(s, data, locals)
 }
 
-fn split_op_top<'a>(s: &'a str) -> Option<(&'a str, &'static str, &'a str)> {
+fn split_op_top(s: &str) -> Option<(&str, &'static str, &str)> {
     let ops = ["==", "!=", "<=", ">=", "<", ">"];
     let bytes = s.as_bytes();
     let mut quote: Option<u8> = None;

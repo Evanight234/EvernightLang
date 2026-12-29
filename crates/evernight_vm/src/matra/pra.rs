@@ -90,6 +90,10 @@ impl MatraTransformer {
                 let mut stds = vec![0.0_f64; cols];
 
                 // Hitung rata-rata per kolom
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for c in 0..cols {
                     let mut sum = 0.0;
                     for r in 0..rows {

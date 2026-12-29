@@ -17,7 +17,8 @@ $NamaPaket = "evernight-$Versi-windows-x64"
 $OutDir = Join-Path $PSScriptRoot $NamaPaket
 $Payload = Join-Path $Root "installer/aset/payload"
 $VsixTarget = Join-Path $Root "editors/vscode/evernight-language-$Versi.vsix"
-$Vsix = if (Test-Path $VsixTarget) { Get-Item $VsixTarget } else { Get-ChildItem (Join-Path $Root "editors/vscode") -Filter "*.vsix" | Select-Object -First 1 }
+if (-not (Test-Path $VsixTarget)) { $VsixTarget = Join-Path $Root "version/evernight-language-$Versi.vsix" }
+$Vsix = Get-Item -LiteralPath $VsixTarget
 
 Write-Host "=== PAket RILIS $NamaPaket ===" -ForegroundColor Cyan
 
@@ -26,9 +27,11 @@ Write-Host "[1/6] Build evernight.exe release..."
 Push-Location $Root
 $ErrorActionPreference_old = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
-cargo build --release --bin evernight 2>&1 | Out-Null
+cargo build --locked --release --bin evernight
+$BuildExit = $LASTEXITCODE
 $ErrorActionPreference = $ErrorActionPreference_old
 Pop-Location
+if ($BuildExit -ne 0) { throw "Build CLI gagal" }
 $ExeSrc = Join-Path $Root "target/release/evernight.exe"
 if (-not (Test-Path $ExeSrc)) { throw "evernight.exe tidak ditemukan setelah build" }
 
@@ -85,16 +88,15 @@ Isi:
   extensions/              Ekstensi VS Code (.vsix)
   docs/PANDUAN.txt         Panduan penggunaan
   docs/catatan-$Versi.txt  Catatan rilis
-  assets/                  Ikon & logo
   LICENSE                  Lisensi GNU AGPL-3.0
 
 Mulai (pilih salah satu):
-  [Cepat]  Jalankan install.cmd (atau install.ps1 di PowerShell)
+  [Cepat]  Buka PowerShell di folder ini dan jalankan .\bin\evernight.exe --versi
   [Wizard] Klik ganda setup/Setup.exe, ikuti wizard
   Lalu: buka terminal baru, ketik: evernight --versi
 
 Uninstall:
-  kill evernight system (CMD) atau uninstall.ps1
+  kill evernight system (CMD), khusus instalasi wizard
 
 Update:
   update evernight system

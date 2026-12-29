@@ -1,8 +1,7 @@
-#![allow(clippy::all)]
-
 pub mod bytecode;
 pub mod coll_methods;
 pub mod compiler;
+mod cycles;
 pub mod json_mod;
 pub mod matra;
 pub mod value;

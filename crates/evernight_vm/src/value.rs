@@ -149,6 +149,30 @@ impl Value {
     }
 }
 
+thread_local! {
+    static PRINT_PATH: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+struct PrintGuard;
+impl PrintGuard {
+    fn enter<T>(node: &Rc<T>) -> Option<Self> {
+        PRINT_PATH.with(|path| {
+            let mut p = path.borrow_mut();
+            let ptr = Rc::as_ptr(node) as usize;
+            if p.len() >= 64 || p.contains(&ptr) {
+                return None;
+            }
+            p.push(ptr);
+            Some(Self)
+        })
+    }
+}
+impl Drop for PrintGuard {
+    fn drop(&mut self) {
+        PRINT_PATH.with(|p| {
+            p.borrow_mut().pop();
+        });
+    }
+}
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -163,6 +187,9 @@ impl fmt::Display for Value {
             Value::Bolean(b) => write!(f, "{}", if *b { "benar" } else { "salah" }),
             Value::Kosong => write!(f, "kosong"),
             Value::Daftar(d) => {
+                let Some(_guard) = PrintGuard::enter(d) else {
+                    return f.write_str("...");
+                };
                 let v = d.borrow();
                 write!(f, "[")?;
                 for (i, val) in v.iter().enumerate() {
@@ -174,6 +201,9 @@ impl fmt::Display for Value {
                 write!(f, "]")
             }
             Value::Kamus(k) => {
+                let Some(_guard) = PrintGuard::enter(k) else {
+                    return f.write_str("...");
+                };
                 let m = k.borrow();
                 write!(f, "{{")?;
                 for (i, (key, val)) in m.iter().enumerate() {

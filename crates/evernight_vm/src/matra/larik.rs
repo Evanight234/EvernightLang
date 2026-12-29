@@ -708,6 +708,10 @@ impl MatraArray {
                 let cols = self.bentuk[1];
                 let mut out = vec![0.0; cols];
                 for r in 0..rows {
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for c in 0..cols {
                         out[c] += self.data[r * cols + c];
                     }
@@ -725,6 +729,10 @@ impl MatraArray {
                 let rows = self.bentuk[0];
                 let cols = self.bentuk[1];
                 let mut out = vec![0.0; rows];
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for r in 0..rows {
                     for c in 0..cols {
                         out[r] += self.data[r * cols + c];
@@ -787,6 +795,10 @@ impl MatraArray {
                 let cols = self.bentuk[1];
                 let mut out = vec![f64::INFINITY; cols];
                 for r in 0..rows {
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for c in 0..cols {
                         out[c] = out[c].min(self.data[r * cols + c]);
                     }
@@ -803,6 +815,10 @@ impl MatraArray {
                 let rows = self.bentuk[0];
                 let cols = self.bentuk[1];
                 let mut out = vec![f64::INFINITY; rows];
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for r in 0..rows {
                     for c in 0..cols {
                         out[r] = out[r].min(self.data[r * cols + c]);
@@ -837,6 +853,10 @@ impl MatraArray {
                 let cols = self.bentuk[1];
                 let mut out = vec![f64::NEG_INFINITY; cols];
                 for r in 0..rows {
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for c in 0..cols {
                         out[c] = out[c].max(self.data[r * cols + c]);
                     }
@@ -853,6 +873,10 @@ impl MatraArray {
                 let rows = self.bentuk[0];
                 let cols = self.bentuk[1];
                 let mut out = vec![f64::NEG_INFINITY; rows];
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for r in 0..rows {
                     for c in 0..cols {
                         out[r] = out[r].max(self.data[r * cols + c]);
@@ -890,11 +914,19 @@ impl MatraArray {
                 let cols = self.bentuk[1];
                 let mut out = vec![0.0; cols];
                 for r in 0..rows {
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for c in 0..cols {
                         let diff = self.data[r * cols + c] - avg.data[c];
                         out[c] += diff * diff;
                     }
                 }
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for c in 0..cols {
                     out[c] /= rows as f64;
                 }
@@ -907,12 +939,20 @@ impl MatraArray {
                 let rows = self.bentuk[0];
                 let cols = self.bentuk[1];
                 let mut out = vec![0.0; rows];
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for r in 0..rows {
                     for c in 0..cols {
                         let diff = self.data[r * cols + c] - avg.data[r];
                         out[r] += diff * diff;
                     }
                 }
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for r in 0..rows {
                     out[r] /= cols as f64;
                 }
@@ -941,7 +981,7 @@ impl MatraArray {
         let mut sorted = self.data.clone();
         sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let mid = sorted.len() / 2;
-        if sorted.len() % 2 == 0 {
+        if sorted.len().is_multiple_of(2) {
             Ok((sorted[mid - 1] + sorted[mid]) / 2.0)
         } else {
             Ok(sorted[mid])
@@ -1097,7 +1137,7 @@ impl fmt::Display for MatraArray {
                         write!(f, ", ")?;
                     }
                     let val = self.data[r * cols + c];
-                    if val.fract() == 0.0 && val >= -1e15 && val <= 1e15 {
+                    if val.fract() == 0.0 && (-1e15..=1e15).contains(&val) {
                         write!(f, "{:.0}", val)?;
                     } else {
                         write!(f, "{:.4}", val)?;

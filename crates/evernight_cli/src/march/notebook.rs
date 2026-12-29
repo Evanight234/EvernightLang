@@ -329,8 +329,21 @@ impl MarchNotebook {
     pub fn simpan_ke_berkas(&self, path: &Path) -> Result<(), String> {
         let json_val = self.ke_json();
         let teks = json_val.tulis_rapi();
-        fs::write(path, teks)
-            .map_err(|e| format!("Gagal menyimpan berkas notebook '{:?}': {}", path, e))?;
+        use std::io::Write;
+        let tmp = path.with_extension(format!("emlbn.{}.tmp", std::process::id()));
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| format!("Gagal membuat berkas sementara: {e}"))?;
+        let result = file
+            .write_all(teks.as_bytes())
+            .and_then(|_| file.sync_all());
+        drop(file);
+        if let Err(e) = result.and_then(|_| fs::rename(&tmp, path)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Gagal menyimpan notebook {path:?}: {e}"));
+        }
         Ok(())
     }
 

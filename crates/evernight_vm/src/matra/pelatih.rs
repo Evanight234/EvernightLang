@@ -315,6 +315,10 @@ impl MatraPelatih {
                 let mut batch_x_data = Vec::with_capacity(current_batch_size * n_fitur);
                 let mut batch_y_data = Vec::with_capacity(current_batch_size * y_kolom);
 
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for i in start_idx..end_idx {
                     let sample_idx = indeks[i];
                     for f in 0..n_fitur {

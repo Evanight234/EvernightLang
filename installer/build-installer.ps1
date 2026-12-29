@@ -53,7 +53,8 @@ if (-not (Test-Path $vsix)) {
     $vsix = Join-Path $akar "paket\evernight-$Versi-windows-x64\extensions\evernight-language-$Versi.vsix"
 }
 if (-not (Test-Path $vsix)) {
-    $vsix = Join-Path $akar "paket\evernight-0.1.0-windows-x64\extensions\evernight-language-0.1.0.vsix"
+    $vsix = Join-Path $akar "version\evernight-language-$Versi.vsix"
+    if (-not (Test-Path $vsix)) { throw "VSIX $Versi tidak ditemukan" }
 }
 if (Test-Path $vsix) {
     Copy-Item $vsix (Join-Path $payload "evernight-language.vsix") -Force

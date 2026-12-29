@@ -158,7 +158,7 @@ pub fn kirim_permintaan_http(
                 }
                 hop += 1;
                 let next_url = selesaikan_url_alihan(&parsed, loc)?;
-                if matches!(resp.status, 301 | 302 | 303)
+                if matches!(resp.status, 301..=303)
                     && !matches!(cur_metode.as_str(), "GET" | "HEAD")
                 {
                     cur_metode = "GET".to_string();

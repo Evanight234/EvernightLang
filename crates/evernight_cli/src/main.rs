@@ -1,5 +1,3 @@
-#![allow(clippy::all)]
-
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};

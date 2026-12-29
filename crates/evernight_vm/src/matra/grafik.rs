@@ -604,10 +604,18 @@ impl MatraPlot {
             out.push_str(&format!("  [Grafik: {}]\n", self.judul));
         }
 
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+        )]
         for r in 0..rows {
             let frac = 1.0 - (r as f64 / (rows - 1) as f64);
             let y_val = min_y + frac * (max_y - min_y);
             out.push_str(&format!("{:8.2} │", y_val));
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+            )]
             for c in 0..cols {
                 out.push(grid[r][c]);
             }
@@ -824,6 +832,10 @@ impl MatraPlot {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Pertahankan bentuk API dan representasi data yang ada."
+    )]
     fn tambah_grid_dan_sumbu(
         &self,
         svg: &mut String,

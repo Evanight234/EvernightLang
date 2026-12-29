@@ -74,7 +74,7 @@ fn main() {
             let mut parser = Parser::new(tokens);
             let ast = parser.parse().unwrap();
             let mut compiler = Compiler::new();
-            let _ = compiler.compile(&ast);
+            compiler.compile(&ast).unwrap();
         },
         500,
     );
@@ -92,7 +92,8 @@ fn main() {
         "Eksekusi Rekursi Faktorial(20)",
         || {
             let mut vm = Vm::new();
-            let _ = vm.run(chunk_faktorial.clone());
+            let result = vm.run(chunk_faktorial.clone()).unwrap();
+            std::hint::black_box(result);
         },
         1000,
     );
@@ -110,26 +111,28 @@ fn main() {
         "Eksekusi Loop (10k iterasi)",
         || {
             let mut vm = Vm::new();
-            let _ = vm.run(chunk_loop.clone());
+            let result = vm.run(chunk_loop.clone()).unwrap();
+            std::hint::black_box(result);
         },
         100,
     );
 
-    // 4. Operasi List (peta + saring 1.000 elemen)
+    // 4. Operasi List (peta + saring 10 elemen)
     let prog_koleksi = r#"
         fungsi kali(x) { kembali x * 2 }
         fungsi genap(x) { kembali x % 2 == 0 }
         variabel list = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         variabel p = peta(list, kali)
         variabel s = saring(p, genap)
-        kembali s.panjang
+        kembali s
     "#;
     let chunk_koleksi = compile_source(prog_koleksi);
     ukur_eksekusi(
         "Operasi List (peta + saring)",
         || {
             let mut vm = Vm::new();
-            let _ = vm.run(chunk_koleksi.clone());
+            let result = vm.run(chunk_koleksi.clone()).unwrap();
+            std::hint::black_box(result);
         },
         1000,
     );

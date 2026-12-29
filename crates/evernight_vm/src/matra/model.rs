@@ -276,14 +276,26 @@ impl MatraModel {
                     let mut grad_w = vec![0.0; cols];
                     let mut grad_b = 0.0;
 
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for r in 0..rows {
                         let row_start = r * cols;
                         let mut y_pred = *intersep;
+                        #[expect(
+                            clippy::needless_range_loop,
+                            reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                        )]
                         for c in 0..cols {
                             y_pred += bobot[c] * x.data[row_start + c];
                         }
                         let diff = y_pred - targets[r];
                         grad_b += diff;
+                        #[expect(
+                            clippy::needless_range_loop,
+                            reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                        )]
                         for c in 0..cols {
                             grad_w[c] += diff * x.data[row_start + c];
                         }
@@ -329,6 +341,10 @@ impl MatraModel {
                 // Jika biner (2 kelas), cukup 1 model; jika multi-kelas, latih One-vs-Rest
                 let models_to_train = if n_kelas <= 2 { 1 } else { n_kelas };
 
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for k_idx in 0..models_to_train {
                     let target_k = kelas[k_idx];
                     let mut w = vec![0.0; cols];
@@ -338,9 +354,17 @@ impl MatraModel {
                         let mut grad_w = vec![0.0; cols];
                         let mut grad_b = 0.0;
 
+                        #[expect(
+                            clippy::needless_range_loop,
+                            reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                        )]
                         for r in 0..rows {
                             let row_start = r * cols;
                             let mut z = b;
+                            #[expect(
+                                clippy::needless_range_loop,
+                                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                            )]
                             for c in 0..cols {
                                 z += w[c] * x.data[row_start + c];
                             }
@@ -354,6 +378,10 @@ impl MatraModel {
                             let err = p - y_true;
 
                             grad_b += err;
+                            #[expect(
+                                clippy::needless_range_loop,
+                                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                            )]
                             for c in 0..cols {
                                 grad_w[c] += err * x.data[row_start + c];
                             }
@@ -497,6 +525,10 @@ impl MatraModel {
                     let mut changed = false;
 
                     // Langkah 1: penetapan titik ke centroid terdekat
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for r in 0..rows {
                         let start = r * cols;
                         let point = &x.data[start..start + cols];
@@ -526,13 +558,25 @@ impl MatraModel {
                     }
 
                     // Langkah 2: perbarui pusat klaster ke mean anggota
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for k_idx in 0..*k {
                         let mut new_center = vec![0.0; cols];
                         let mut count = 0;
 
+                        #[expect(
+                            clippy::needless_range_loop,
+                            reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                        )]
                         for r in 0..rows {
                             if assignments[r] == k_idx {
                                 let start = r * cols;
+                                #[expect(
+                                    clippy::needless_range_loop,
+                                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                                )]
                                 for c in 0..cols {
                                     new_center[c] += x.data[start + c];
                                 }
@@ -541,6 +585,10 @@ impl MatraModel {
                         }
 
                         if count > 0 {
+                            #[expect(
+                                clippy::needless_range_loop,
+                                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                            )]
                             for c in 0..cols {
                                 new_center[c] /= count as f64;
                             }
@@ -551,10 +599,18 @@ impl MatraModel {
 
                 // Hitung total inersia akhir
                 let mut total_inertia = 0.0;
+                #[expect(
+                    clippy::needless_range_loop,
+                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                )]
                 for r in 0..rows {
                     let k_idx = assignments[r];
                     let center = &pusat_klaster[k_idx];
                     let start = r * cols;
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for c in 0..cols {
                         total_inertia += (x.data[start + c] - center[c]).powi(2);
                     }
@@ -593,6 +649,10 @@ impl MatraModel {
                 for r in 0..rows {
                     let start = r * cols;
                     let mut y_pred = *intersep;
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for c in 0..cols {
                         y_pred += bobot[c] * x.data[start + c];
                     }
@@ -615,6 +675,10 @@ impl MatraModel {
                     if n_models == 1 {
                         // Biner
                         let mut z = intersep_per_kelas[0];
+                        #[expect(
+                            clippy::needless_range_loop,
+                            reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                        )]
                         for c in 0..cols {
                             z += bobot_per_kelas[0][c] * x.data[start + c];
                         }
@@ -631,6 +695,10 @@ impl MatraModel {
                         let mut best_cls = kelas[0];
                         for k in 0..n_models {
                             let mut z = intersep_per_kelas[k];
+                            #[expect(
+                                clippy::needless_range_loop,
+                                reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                            )]
                             for c in 0..cols {
                                 z += bobot_per_kelas[k][c] * x.data[start + c];
                             }
@@ -669,6 +737,10 @@ impl MatraModel {
 
                     // Hitung jarak ke seluruh sampel latih
                     let mut jarak_list = Vec::with_capacity(*tr_rows);
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
+                    )]
                     for tr_r in 0..*tr_rows {
                         let tr_start = tr_r * cols;
                         let mut dist = 0.0;
@@ -807,6 +879,7 @@ impl MatraModel {
                     for r in 0..rows {
                         let start = r * cols;
                         let mut z = intersep_per_kelas[0];
+#[expect(clippy::needless_range_loop, reason="Indeks menyelaraskan operasi numerik pada larik dan matriks.")]
                         for c in 0..cols {
                             z += bobot_per_kelas[0][c] * x.data[start + c];
                         }
@@ -824,6 +897,7 @@ impl MatraModel {
                         let mut sum_exp = 0.0;
                         for k in 0..n_models {
                             let mut z = intersep_per_kelas[k];
+#[expect(clippy::needless_range_loop, reason="Indeks menyelaraskan operasi numerik pada larik dan matriks.")]
                             for c in 0..cols {
                                 z += bobot_per_kelas[k][c] * x.data[start + c];
                             }

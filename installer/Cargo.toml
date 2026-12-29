@@ -1,6 +1,6 @@
 [package]
 name = "evernight_installer"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 authors = ["Satriyo"]
 license = "AGPL-3.0-or-later"
@@ -34,3 +34,12 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+
+# Batasi artefak debug di media portabel; simbol baris tetap tersedia.
+[profile.dev]
+debug = 1
+incremental = false
+
+[profile.test]
+debug = 1
+incremental = false
