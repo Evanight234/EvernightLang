@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import Base from '../layouts/Base.astro';
 
-let versi = '0.1.0';
+let versi = '0.5.1';
 let sha = '';
 try {
   versi = readFileSync(join(process.cwd(), '..', 'version', 'version'), 'utf8').trim();
@@ -36,9 +36,10 @@ const barisSha = sha
     <div class="max-w-5xl mx-auto px-5 md:px-8 py-12 text-center">
       <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-[#1C1B22]" data-i18n="unduh.judul">Unduh Evernight</h1>
       <p class="mt-3 font-mono text-sm text-[#5B54B8]">v{versi} · Windows x64</p>
-      <p class="mt-4 mx-auto max-w-2xl text-[#464052]" data-en="The VM now reclaims cyclic references. March writes notebooks to a temporary file before replacing the previous copy.">VM kini melepaskan referensi melingkar. March menyimpan notebook ke berkas sementara sebelum mengganti salinan lama.</p>
+      <p class="mt-4 mx-auto max-w-2xl text-[#464052]" data-en="Recursive calls now use arguments directly from the VM stack. List operations no longer shift the remaining elements after each step.">Fungsi rekursif kini membaca argumen langsung dari stack VM. Operasi daftar tidak lagi menggeser sisa elemen pada setiap langkah.</p>
       <div class="mt-5 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-semibold text-[#5B54B8]">
         <a class="underline" href={urlExe} data-en="Download evernight.exe">Unduh evernight.exe</a>
+        <a class="underline" href={'https://github.com/Evanight234/EvernightLang/raw/main/version/evernight-language-' + versi + '.vsix'} data-en="VS Code extension">Ekstensi VS Code</a>
         <a class="underline" href={'https://github.com/Evanight234/EvernightLang/blob/main/version/catatan-' + versi + '.txt'} data-en="Release notes">Catatan rilis</a>
       </div>
     </div>

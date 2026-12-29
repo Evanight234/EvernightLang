@@ -12,9 +12,9 @@ fungsi utama() {
 }
 ```
 
-**Versi Aktif: v0.5.0**
+**Versi Aktif: v0.5.1**
 
-[Catatan rilis](version/catatan-0.5.0.txt) · [Panduan instalasi](docs/instalasi.md) · [SHA-256](paket/SHA256SUMS.txt)
+[Catatan rilis](version/catatan-0.5.1.txt) · [Panduan instalasi](docs/instalasi.md) · [SHA-256](paket/SHA256SUMS.txt)
 
 Untuk pengembangan dari USB, jalankan PowerShell: `.\dev-local.ps1 test --workspace --locked`. Cache build disimpan di komputer.
 

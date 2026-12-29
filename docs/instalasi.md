@@ -6,11 +6,11 @@ urutan: 2
 
 # Instalasi
 
-EvernightLanguage 0.5.0 berjalan di Windows (x64) dalam bentuk biner tunggal — **tidak perlu Rust, Cargo, atau hak administrator sistem** untuk mode per pengguna.
+EvernightLanguage 0.5.1 berjalan di Windows (x64) dalam bentuk biner tunggal — **tidak perlu Rust, Cargo, atau hak administrator sistem** untuk mode per pengguna.
 
 ## 1. Dapatkan paket
 
-Paket resmi: `paket/evernight-0.5.0-windows-x64/` (atau arsip `evernight-0.5.0-windows-x64.zip`). Isi:
+Paket resmi: `paket/evernight-0.5.1-windows-x64/` (atau arsip `evernight-0.5.1-windows-x64.zip`). Isi:
 
 ```text
 bin/evernight.exe        compiler + VM
@@ -19,7 +19,7 @@ bin/update.cmd, update.ps1  pembaruan
 setup/Setup.exe          installer GUI (wizard)
 extensions/              ekstensi editor (.vsix)
 docs/PANDUAN.txt         panduan pengguna
-docs/catatan-0.5.0.txt   catatan rilis
+docs/catatan-0.5.1.txt   catatan rilis
 LICENSE, versi.txt, BACA-AKU.txt
 ```
 
@@ -50,7 +50,7 @@ evernight --versi
 Harus muncul:
 
 ```text
-EvernightLanguage v0.5.0
+EvernightLanguage v0.5.1
 ```
 
 Info instalasi lebih lengkap:
@@ -60,7 +60,7 @@ evernight system info
 ```
 
 ```text
-EvernightLanguage v0.5.0
+EvernightLanguage v0.5.1
 Lokasi: C:\Users\<Anda>\AppData\Local\Programs\Evernight
 Ukuran evernight.exe: 3201 KB
 ...
@@ -73,14 +73,14 @@ Bila perintah `evernight` tidak dikenal, tutup terminal lama dan buka terminal b
 Ekstensi memberi warna sintaksis, tema "Evernight Nusantara", snippet, autocomplete, dan ikon `.eve`. Berkasnya:
 
 ```text
-extensions\evernight-language-0.5.0.vsix
+extensions\evernight-language-0.5.1.vsix
 ```
 
 - **Otomatis** — wizard/instalasi menawarkan pemasangan ke editor keluarga VS Code yang terdeteksi: Antigravity IDE, VS Code, VS Code Insiders, Cursor, Windsurf, VSCodium.
 - **Manual lewat terminal:**
 
 ```text
-code --install-extension "C:\folder-paket\extensions\evernight-language-0.5.0.vsix"
+code --install-extension "C:\folder-paket\extensions\evernight-language-0.5.1.vsix"
 ```
 
 - **Manual lewat menu:** `Ctrl+Shift+P` → `Extensions: Install from VSIX...` → pilih berkasnya.

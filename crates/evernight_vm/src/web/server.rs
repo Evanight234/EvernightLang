@@ -188,8 +188,14 @@ fn tangani_koneksi_worker(
     max_body: usize,
 ) {
     let io_timeout = Some(Duration::from_secs(10));
-    let _ = stream.set_read_timeout(io_timeout);
-    let _ = stream.set_write_timeout(io_timeout);
+    // Pada Windows socket hasil accept dapat mewarisi mode nonblocking.
+    // Listener tetap nonblocking; worker membaca HTTP dengan batas waktu.
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(io_timeout).is_err()
+        || stream.set_write_timeout(io_timeout).is_err()
+    {
+        return;
+    }
 
     let remote_ip = stream
         .peer_addr()

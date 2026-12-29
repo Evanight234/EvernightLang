@@ -680,9 +680,10 @@ impl Vm {
                     );
                 }
 
+                self.cycles.watch(&kamus);
                 kamus
                     .borrow_mut()
-                    .insert(kunci_teks(&args[1]), args[2].clone());
+                    .insert(kunci_teks(&args[1]), args.swap_remove(2));
 
                 Value::Kosong
             }

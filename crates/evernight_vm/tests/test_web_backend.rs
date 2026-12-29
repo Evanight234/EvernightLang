@@ -1098,6 +1098,42 @@ fn live_server_error_resilience_default_dan_kustom() {
 }
 
 #[test]
+fn live_server_menunggu_header_terpisah() {
+    let sandbox = TempSandbox::new("split_header");
+    let dir = sandbox.path().to_path_buf();
+    let srv = thread::spawn(move || {
+        eksekusi_dir(
+            &dir,
+            r#"
+            impor "web"
+            variabel app = web.aplikasi()
+            app.get("/cek", fungsi(req) { kembali "siap" })
+            app.jalankan(0, "127.0.0.1", {
+                "senyap": benar, "maks_permintaan": 1,
+                "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
+            })
+            "#,
+        )
+        .unwrap();
+    });
+    let port = tunggu_port(&sandbox.path().join("port.txt"));
+    let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    client.write_all(b"GET /cek HTTP/1.1\r\n").unwrap();
+    thread::sleep(Duration::from_millis(50));
+    client
+        .write_all(b"Host: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut response = String::new();
+    client.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert!(response.ends_with("siap"));
+    srv.join().unwrap();
+}
+
+#[test]
 fn live_server_berhenti_graceful() {
     let sandbox = TempSandbox::new("live_stop");
     let port_file = sandbox.path().join("port.txt");

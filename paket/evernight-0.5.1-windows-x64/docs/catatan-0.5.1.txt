@@ -1,0 +1,9 @@
+EvernightLanguage 0.5.1 | Windows x64
+
+- Pemanggilan fungsi biasa menggunakan argumen langsung dari stack VM.
+- peta, saring, lipat, dan setiap mengambil elemen berurutan tanpa menggeser sisa daftar.
+- Perbaikan pelepasan referensi melingkar setelah elemen daftar hasil callback diubah.
+- Worker HTTP di Windows menunggu header permintaan yang tiba secara bertahap.
+- Bytecode tetap v3. Sintaks program dan perintah CLI tidak berubah.
+
+Setelah memasang pembaruan, jalankan evernight --versi untuk memeriksa versi aktif.

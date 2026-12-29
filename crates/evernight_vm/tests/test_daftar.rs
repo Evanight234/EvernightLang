@@ -89,3 +89,59 @@ fn daftar_kesalahan() {
     assert!(anggap_false_if_err("kembali rata_rata([])"));
     assert!(anggap_false_if_err("variabel a = [1, \"a\"]\nurutkan(a)"));
 }
+
+#[test]
+fn snapshot_tetap_urut_saat_asal_berubah() {
+    assert!(cek_daftar_teks(
+        &["2", "4", "6"],
+        r#"
+        variabel asal = [1,2,3]
+        fungsi ubah(x) { asal[1] = 99
+            kembali x * 2 }
+        kembali peta(asal, ubah)
+    "#
+    ));
+}
+
+#[test]
+fn callback_bersarang_menangkap_lokal() {
+    assert!(cek_daftar_teks(
+        &["6", "9", "12"],
+        r#"
+        fungsi luar(x) {
+            variabel ys = peta([1,2], fungsi(z) { kembali z*x })
+            kembali lipat(ys, 0, fungsi(a,b) { kembali a+b })
+        }
+        kembali peta([2,3,4],luar)
+    "#
+    ));
+}
+
+#[test]
+fn callback_variadik_dan_akumulator_teks() {
+    assert!(teks_equal(
+        "abc",
+        r#"
+        fungsi gabung(a,...sisa) { kembali a + sisa[0] }
+        kembali lipat(["a","b","c"],"",gabung)
+    "#
+    ));
+}
+
+#[test]
+fn rekursi_dengan_default_dan_capture() {
+    assert!(angka_equal(
+        203.,
+        r#"
+        fungsi pembuat(delta) {
+            kembali fungsi(x) { kembali x + delta }
+        }
+        variabel naik = pembuat(2)
+        fungsi hitung(n, awal = 3) {
+            jika n == 0 { kembali awal }
+            kembali naik(hitung(n-1))
+        }
+        kembali hitung(100)
+    "#
+    ));
+}
