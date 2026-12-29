@@ -8,6 +8,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Samakan Clippy dengan build rilis; perbarui bersama ekspektasi lint Matra.
+  RUST_VERSION: "1.98.1"
 
 jobs:
   uji:
@@ -17,8 +19,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Pasang toolchain Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
 
       - name: Cache Cargo
@@ -28,17 +31,20 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
-          restore-keys: ${{ runner.os }}-cargo-
+          key: ${{ runner.os }}-cargo-${{ env.RUST_VERSION }}-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-cargo-${{ env.RUST_VERSION }}-
 
       - name: Periksa format
         run: cargo fmt --all --check
 
       - name: Clippy (peringatan = galat)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Jalankan seluruh test
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
+
+      - name: Bangun CLI untuk pemeriksaan contoh
+        run: cargo build --locked --bin evernight
 
       - name: Periksa contoh .eve tetap valid
         shell: pwsh
