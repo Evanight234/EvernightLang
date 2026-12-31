@@ -388,6 +388,42 @@ impl MatraLapisan {
 
     /// Backward pass untuk satu lapisan: menghitung gradien ke input dan mengakumulasikan gradien ke bobot/bias
     pub fn mundur(&mut self, grad_output: &MatraArray) -> Result<MatraArray, String> {
+        let cocok = match &self.jenis {
+            JenisLapisan::Linear {
+                out_fitur,
+                input_terakhir: Some(x),
+                ..
+            } => {
+                let rows = if x.bentuk.len() == 2 { x.bentuk[0] } else { 1 };
+                matches!(grad_output.bentuk.as_slice(), [r,d] if *r==rows && d==out_fitur)
+                    || matches!(grad_output.bentuk.as_slice(), [d] if (rows==1 && d==out_fitur)||(*out_fitur==1 && *d==rows))
+            }
+            JenisLapisan::Relu {
+                mask_positif: Some(mask),
+            } => mask.len() == grad_output.data.len(),
+            JenisLapisan::Dropout {
+                mask: Some(mask), ..
+            } => mask.len() == grad_output.data.len(),
+            JenisLapisan::Sigmoid {
+                output_terakhir: Some(out),
+            }
+            | JenisLapisan::Tanh {
+                output_terakhir: Some(out),
+            }
+            | JenisLapisan::Softmax {
+                output_terakhir: Some(out),
+            } => out.data.len() == grad_output.data.len(),
+            _ => true,
+        };
+        if !cocok
+            || grad_output
+                .bentuk
+                .iter()
+                .try_fold(1usize, |a, &b| a.checked_mul(b))
+                != Some(grad_output.data.len())
+        {
+            return Err("Dimensi gradien berbeda dengan keluaran lapisan".into());
+        }
         match &mut self.jenis {
             JenisLapisan::Linear {
                 in_fitur,
@@ -695,115 +731,152 @@ impl MatraJaringan {
         }
     }
 
-    /// Menyimpan bobot parameter model ke format berkas `.matra`
+    /// Ganti berkas hanya setelah seluruh bobot berhasil ditulis dan disinkronkan.
     pub fn simpan<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<(), String> {
-        let mut f = File::create(&path).map_err(|e| {
-            format!(
-                "Gagal menyimpan model ke '{}': {}",
-                path.as_ref().display(),
-                e
-            )
-        })?;
-
-        writeln!(f, "EVERNIGHT_MATRA_MODEL_V1").map_err(|e| e.to_string())?;
-
-        let params = self.parameter_mut();
-
-        writeln!(f, "JUMLAH_PARAM:{}", params.len()).map_err(|e| e.to_string())?;
-
-        for p in params {
-            let bentuk_str = p
-                .bentuk
-                .iter()
-                .map(|b| b.to_string())
-                .collect::<Vec<_>>()
-                .join(",");
-
-            writeln!(f, "PARAM:{}:{}:{}", p.nama, bentuk_str, p.data.len())
-                .map_err(|e| e.to_string())?;
-
-            let data_str = p
-                .data
-                .iter()
-                .map(|d| format!("{:.16}", d))
-                .collect::<Vec<_>>()
-                .join(",");
-
-            writeln!(f, "{}", data_str).map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    /// Memuat bobot parameter dari berkas `.matra`
-    pub fn muat<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<(), String> {
-        let f = File::open(&path).map_err(|e| {
-            format!(
-                "Gagal membuka berkas model '{}': {}",
-                path.as_ref().display(),
-                e
-            )
-        })?;
-
-        let reader = BufReader::new(f);
-
-        let mut lines = reader.lines();
-
-        let header = lines
-            .next()
-            .ok_or("Berkas model kosong")?
-            .map_err(|e| e.to_string())?;
-
-        if header.trim() != "EVERNIGHT_MATRA_MODEL_V1" {
-            return Err("Format berkas model bukan EVERNIGHT_MATRA_MODEL_V1".to_string());
-        }
-
-        let _jumlah_line = lines
-            .next()
-            .ok_or("Format tidak lengkap")?
-            .map_err(|e| e.to_string())?;
-
-        let mut params = self.parameter_mut();
-
-        let mut idx = 0;
-
-        while let Some(meta_res) = lines.next() {
-            let meta = meta_res.map_err(|e| e.to_string())?;
-
-            if !meta.starts_with("PARAM:") {
+        let dst = path.as_ref();
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mut attempts = 0;
+        let (tmp, file) = loop {
+            let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp = dst.with_file_name(format!(".matra-{}-{seq}.tmp", std::process::id()));
+            if tmp == dst {
                 continue;
             }
-
-            let data_line = lines
-                .next()
-                .ok_or("Data parameter hilang")?
-                .map_err(|e| e.to_string())?;
-
-            let values: Result<Vec<f64>, _> = data_line
-                .split(',')
-                .map(|s| s.trim().parse::<f64>())
-                .collect();
-
-            let parsed_values = values.map_err(|e| format!("Kesalahan parsing float: {}", e))?;
-
-            if idx < params.len() {
-                if params[idx].data.len() == parsed_values.len() {
-                    params[idx].data = parsed_values;
-                } else {
-                    return Err(format!(
-                        "Ukuran parameter ke-{} tidak cocok (berkas: {}, model: {})",
-                        idx,
-                        parsed_values.len(),
-                        params[idx].data.len()
-                    ));
-                }
-
-                idx += 1;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
             }
+            match opts.open(&tmp) {
+                Ok(file) => break (tmp, file),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempts < 32 => {
+                    attempts += 1
+                }
+                Err(e) => return Err(format!("Gagal membuat berkas sementara: {e}")),
+            }
+        };
+        let result = (|| -> std::io::Result<()> {
+            let mut out = std::io::BufWriter::new(file);
+            let params = self.parameter_mut();
+            writeln!(
+                out,
+                "EVERNIGHT_MATRA_MODEL_V1\nJUMLAH_PARAM:{}",
+                params.len()
+            )?;
+            for param in params {
+                writeln!(out, "{}", meta_bobot(param).map_err(std::io::Error::other)?)?;
+                for (i, value) in param.data.iter().enumerate() {
+                    if !value.is_finite() {
+                        return Err(std::io::Error::other("Bobot tidak hingga"));
+                    }
+                    if i > 0 {
+                        out.write_all(b",")?;
+                    }
+                    write!(out, "{value:?}")?;
+                }
+                writeln!(out)?;
+            }
+            out.flush()?;
+            out.get_ref().sync_all()?;
+            drop(out);
+            std::fs::rename(&tmp, dst)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
+        result.map_err(|e| format!("Gagal menyimpan model ke '{}': {e}", dst.display()))
+    }
 
+    /// Ukuran berasal dari model aktif, bukan dari metadata berkas.
+    pub fn muat<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<(), String> {
+        let file = File::open(&path)
+            .map_err(|e| format!("Gagal membuka model '{}': {e}", path.as_ref().display()))?;
+        let mut reader = BufReader::new(file);
+        let params = self.parameter_mut();
+        let mut buf = Vec::new();
+        if token_bobot(&mut reader, &mut buf, b'\n')? != "EVERNIGHT_MATRA_MODEL_V1"
+            || token_bobot(&mut reader, &mut buf, b'\n')?
+                != format!("JUMLAH_PARAM:{}", params.len())
+        {
+            return Err("Versi atau jumlah parameter model tidak cocok".into());
+        }
+        let mut loaded = Vec::with_capacity(params.len());
+        for param in &params {
+            if token_bobot(&mut reader, &mut buf, b'\n')? != meta_bobot(param)? {
+                return Err(format!("Metadata tidak cocok: {}", param.nama));
+            }
+            let n = param.data.len();
+            let mut values = Vec::new();
+            values.try_reserve_exact(n).map_err(|e| e.to_string())?;
+            if n == 0 && !token_bobot(&mut reader, &mut buf, b'\n')?.is_empty() {
+                return Err("Parameter harus kosong".into());
+            }
+            for i in 0..n {
+                let delim = if i + 1 == n { b'\n' } else { b',' };
+                let value = token_bobot(&mut reader, &mut buf, delim)?
+                    .parse::<f64>()
+                    .map_err(|e| e.to_string())?;
+                if !value.is_finite() {
+                    return Err("Bobot tidak hingga".into());
+                }
+                values.push(value);
+            }
+            loaded.push(values);
+        }
+        if !reader.fill_buf().map_err(|e| e.to_string())?.is_empty() {
+            return Err("Data berlebih setelah parameter terakhir".into());
+        }
+        for (param, values) in params.into_iter().zip(loaded) {
+            param.data = values;
+        }
         Ok(())
     }
+}
+
+fn meta_bobot(param: &Parameter) -> Result<String, String> {
+    if param
+        .bentuk
+        .iter()
+        .try_fold(1usize, |n, &d| n.checked_mul(d))
+        != Some(param.data.len())
+    {
+        return Err("Bentuk parameter tidak sesuai jumlah bobot".into());
+    }
+    let dims = param
+        .bentuk
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    Ok(format!("PARAM:{}:{dims}:{}", param.nama, param.data.len()))
+}
+
+// Bahkan f64::MAX dalam notasi tetap V1 lama muat dalam 512 byte.
+fn token_bobot<'a>(
+    reader: &mut impl BufRead,
+    buf: &'a mut Vec<u8>,
+    delim: u8,
+) -> Result<&'a str, String> {
+    use std::io::Read;
+    buf.clear();
+    let size = reader
+        .take(513)
+        .read_until(delim, buf)
+        .map_err(|e| e.to_string())?;
+    if size == 0 || size > 512 {
+        return Err("Token bobot hilang atau terlalu panjang".into());
+    }
+    if buf.last() == Some(&delim) {
+        buf.pop();
+    } else if delim != b'\n' {
+        return Err("Data parameter terpotong".into());
+    }
+    if delim == b'\n' && buf.last() == Some(&b'\r') {
+        buf.pop();
+    }
+    std::str::from_utf8(buf).map_err(|e| e.to_string())
 }
 
 /// Fungsi Kerugian (Loss Functions)
@@ -842,6 +915,20 @@ impl MatraLoss {
         }
     }
 
+    fn cek_pasangan(pred: &MatraArray, target: &MatraArray) -> Result<(), String> {
+        let kompatibel = match (pred.bentuk.as_slice(), target.bentuk.as_slice()) {
+            ([n], [m, 1]) | ([n, 1], [m]) => n == m,
+            (a, b) => a == b,
+        };
+        if !kompatibel
+            || pred.data.is_empty()
+            || pred.data.iter().chain(&target.data).any(|x| !x.is_finite())
+        {
+            return Err("Loss memerlukan bentuk sama dan angka hingga yang tidak kosong".into());
+        }
+        Ok(())
+    }
+
     /// Menghitung nilai scalar loss
     pub fn hitung(&self, pred: &MatraArray, target: &MatraArray) -> Result<f64, String> {
         if pred.data.len() != target.data.len() {
@@ -852,6 +939,7 @@ impl MatraLoss {
             ));
         }
 
+        Self::cek_pasangan(pred, target)?;
         let n = pred.data.len() as f64;
 
         let eps = 1e-15;
@@ -917,6 +1005,7 @@ impl MatraLoss {
             return Err("Ukuran prediksi dan target harus sama untuk gradien loss".to_string());
         }
 
+        Self::cek_pasangan(pred, target)?;
         let n = pred.data.len() as f64;
 
         let eps = 1e-15;

@@ -80,6 +80,11 @@ impl MatraTransformer {
         }
         let rows = data.bentuk[0];
         let cols = data.bentuk[1];
+        if rows.checked_mul(cols) != Some(data.data.len())
+            || data.data.iter().any(|x| !x.is_finite())
+        {
+            return Err("Isi matriks tidak sesuai bentuk atau bukan angka hingga".into());
+        }
         if rows == 0 || cols == 0 {
             return Err("Data matriks tidak boleh kosong".to_string());
         }
@@ -189,6 +194,11 @@ impl MatraTransformer {
         }
         let rows = data.bentuk[0];
         let cols = data.bentuk[1];
+        if rows.checked_mul(cols) != Some(data.data.len())
+            || data.data.iter().any(|x| !x.is_finite())
+        {
+            return Err("Isi matriks tidak sesuai bentuk atau bukan angka hingga".into());
+        }
 
         match self.jenis {
             JenisTransformer::Standarisasi => {
@@ -285,7 +295,25 @@ impl MatraTransformer {
         }
         let rows = data.bentuk[0];
         let cols = data.bentuk[1];
+        if rows.checked_mul(cols) != Some(data.data.len())
+            || data.data.iter().any(|x| !x.is_finite())
+        {
+            return Err("Isi matriks tidak sesuai bentuk atau bukan angka hingga".into());
+        }
 
+        match self.jenis {
+            JenisTransformer::Standarisasi if self.std.len() != cols || self.mean.len() != cols => {
+                return Err("Jumlah kolom berbeda dengan parameter latih".into())
+            }
+            JenisTransformer::PenskalaMinMaks
+                if self.min.len() != cols
+                    || self.max.len() != cols
+                    || self.rentang_bawah == self.rentang_atas =>
+            {
+                return Err("Jumlah kolom atau rentang transformasi tidak valid".into())
+            }
+            _ => {}
+        }
         match self.jenis {
             JenisTransformer::Standarisasi => {
                 let mut out = Vec::with_capacity(rows * cols);

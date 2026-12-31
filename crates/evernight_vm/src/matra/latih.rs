@@ -2,7 +2,7 @@ use crate::matra::larik::MatraArray;
 use crate::matra::tabel::MatraTabel;
 use crate::value::Value;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// Generator bilangan acak deterministik berbasis Linear Congruential Generator (LCG)
@@ -48,7 +48,7 @@ pub fn pisah_data(
     acak: Option<u64>,
     stratifikasi: bool,
 ) -> Result<(Value, Value, Value, Value), String> {
-    if rasio_uji <= 0.0 || rasio_uji >= 1.0 {
+    if !rasio_uji.is_finite() || rasio_uji <= 0.0 || rasio_uji >= 1.0 {
         return Err(
             "Rasio uji harus berada di antara 0.0 dan 1.0 (misal 0.2 untuk 20%)".to_string(),
         );
@@ -68,8 +68,8 @@ pub fn pisah_data(
         _ => return Err("Fitur X harus berupa Larik, Tabel, atau Daftar".to_string()),
     };
 
-    if n_samples == 0 {
-        return Err("Data X tidak boleh kosong".to_string());
+    if n_samples < 2 {
+        return Err("Data X membutuhkan minimal dua sampel".to_string());
     }
 
     let y_len = match y_val {
@@ -94,7 +94,7 @@ pub fn pisah_data(
         match y_val {
             Value::Larik(arr) => {
                 for &val in &arr.borrow().data {
-                    target_labels.push(format!("{:.0}", val));
+                    target_labels.push(val.to_string());
                 }
             }
             Value::Daftar(list) => {
@@ -106,7 +106,7 @@ pub fn pisah_data(
         }
 
         // Kelompokkan indeks berdasarkan kelas target
-        let mut grup_kelas: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut grup_kelas: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (i, label) in target_labels.into_iter().enumerate() {
             grup_kelas.entry(label).or_default().push(i);
         }
@@ -141,6 +141,9 @@ pub fn pisah_data(
         (train_idx, test_idx)
     };
 
+    if test_indices.is_empty() {
+        return Err("Tidak cukup data untuk set uji berlapis".into());
+    }
     let x_latih = ambil_sub_x(x_val, &train_indices)?;
     let x_uji = ambil_sub_x(x_val, &test_indices)?;
     let y_latih = ambil_sub_y(y_val, &train_indices)?;
@@ -242,6 +245,9 @@ impl KLipat {
 
     /// Menghasilkan pasangan indeks (train_indices, val_indices) untuk setiap fold
     pub fn split(&self, n_samples: usize) -> Vec<(Vec<usize>, Vec<usize>)> {
+        if self.k < 2 || self.k > n_samples {
+            return Vec::new();
+        }
         let mut indices: Vec<usize> = (0..n_samples).collect();
         if self.acak_baris {
             let mut rng = AcakLcg::new(self.seed.unwrap_or(42));

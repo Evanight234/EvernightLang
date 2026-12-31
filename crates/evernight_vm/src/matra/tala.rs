@@ -89,7 +89,11 @@ impl TalaBayes {
 
     /// Memilih kandidat kombinasi parameter berikutnya menggunakan strategi eksplorasi-eksploitasi
     pub fn saran_parameter(&self) -> HashMap<String, Value> {
-        let mut rng = AcakLcg::new(self.seed.unwrap_or(42) + self.riwayat.len() as u64 * 31);
+        let mut rng = AcakLcg::new(
+            self.seed
+                .unwrap_or(42)
+                .wrapping_add((self.riwayat.len() as u64).wrapping_mul(31)),
+        );
         let mut saran = HashMap::new();
 
         let mut keys: Vec<_> = self.ruang_parameter.keys().collect();

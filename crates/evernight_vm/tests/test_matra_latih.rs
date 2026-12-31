@@ -358,3 +358,44 @@ cetak(mt.validasi_silang(mt.RegresiLinear(),X,[3,3,3,3],2,"mse"))
     assert!(r.is_ok(), "{r:?}");
     assert_eq!(out, ["[0, 0]"]);
 }
+
+#[test]
+fn validasi_silang_membedakan_skala_global_dan_lokal() {
+    // Lipatan pertama: jarak kuadrat (0,3) terhadap (0,0) dan (2,2)
+    // setelah skala latih adalah 9 dan 5. Dengan skala global, pencilan
+    // (1,100) membuat sumbu kedua nyaris tidak berpengaruh: kelas berbalik.
+    let (r, out) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+variabel X = mt.larik([[0,3],[1,100],[0,0],[2,2]])
+variabel y = [1,1,0,1]
+variabel m = mt.model.knn(1,"euclidean")
+variabel sk = mt.pra.Standarisasi()
+sk.sesuaikan(X)
+variabel global_x = sk.transformasi(X)
+variabel p = mt.alur.PipaKerja([["skala",sk],["model",m]])
+cetak(mt.latih.cross_val_score(p,X,y,2))
+cetak(mt.validasi_silang(m,global_x,y,2))
+cetak(mt.latih.validasi_silang(m,sk.transformasi(X),y,2))
+"#,
+    );
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(out, ["[1, 0.5]", "[0.5, 0.5]", "[0.5, 0.5]"]);
+}
+
+#[test]
+fn pisah_berlapis_mengulang_seed() {
+    let (r, out) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+untuk i dari 1 sampai 16 {
+    cetak(mt.pisah_data([0,1,2,3,4,5,6,7,8],[0,0,0,1,1,1,2,2,2],0.33,13,benar)[1])
+}
+"#,
+    );
+    assert!(r.is_ok(), "{r:?}");
+    assert!(
+        out.len() > 1 && out.windows(2).all(|p| p[0] == p[1]),
+        "{out:?}"
+    );
+}

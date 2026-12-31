@@ -1,7 +1,15 @@
 use std::collections::{BTreeSet, HashMap};
 
+fn periksa_angka(a: &[f64], b: &[f64]) -> Result<(), String> {
+    if a.iter().chain(b).any(|v| !v.is_finite()) {
+        return Err("Metrik memerlukan angka hingga".into());
+    }
+    Ok(())
+}
+
 /// Menghitung akurasi prediksi: jumlah prediksi benar dibagi total sampel
 pub fn akurasi(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err(format!(
             "Panjang y_asli ({}) tidak sama dengan y_pred ({})",
@@ -22,6 +30,7 @@ pub fn akurasi(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
 
 /// Menghitung presisi untuk kelas target atau rata-rata makro
 pub fn presisi(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -48,7 +57,11 @@ pub fn presisi(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Res
         }
     } else {
         // Rata-rata makro (Macro Average)
-        let unique_classes: BTreeSet<i64> = y_asli.iter().map(|&v| v.round() as i64).collect();
+        let unique_classes: BTreeSet<i64> = y_asli
+            .iter()
+            .chain(y_pred)
+            .map(|&v| v.round() as i64)
+            .collect();
         if unique_classes.is_empty() {
             return Ok(0.0);
         }
@@ -62,6 +75,7 @@ pub fn presisi(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Res
 
 /// Menghitung recall (sensitivitas) untuk kelas target atau rata-rata makro
 pub fn recall(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -88,7 +102,11 @@ pub fn recall(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Resu
         }
     } else {
         // Rata-rata makro (Macro Average)
-        let unique_classes: BTreeSet<i64> = y_asli.iter().map(|&v| v.round() as i64).collect();
+        let unique_classes: BTreeSet<i64> = y_asli
+            .iter()
+            .chain(y_pred)
+            .map(|&v| v.round() as i64)
+            .collect();
         if unique_classes.is_empty() {
             return Ok(0.0);
         }
@@ -102,6 +120,21 @@ pub fn recall(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Resu
 
 /// Menghitung F1-score (rata-rata harmonik presisi dan recall)
 pub fn f1_skor(y_asli: &[f64], y_pred: &[f64], target_kelas: Option<f64>) -> Result<f64, String> {
+    if target_kelas.is_none() {
+        let classes: BTreeSet<i64> = y_asli
+            .iter()
+            .chain(y_pred)
+            .map(|v| v.round() as i64)
+            .collect();
+        if classes.is_empty() {
+            return Ok(0.);
+        }
+        let mut total = 0.;
+        for &cls in &classes {
+            total += f1_skor(y_asli, y_pred, Some(cls as f64))?;
+        }
+        return Ok(total / classes.len() as f64);
+    }
     let p = presisi(y_asli, y_pred, target_kelas)?;
     let r = recall(y_asli, y_pred, target_kelas)?;
     if p + r == 0.0 {
@@ -116,6 +149,7 @@ pub fn matriks_konfusi(
     y_asli: &[f64],
     y_pred: &[f64],
 ) -> Result<(Vec<Vec<f64>>, Vec<String>), String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -147,6 +181,7 @@ pub fn matriks_konfusi(
 
 /// Menghasilkan laporan klasifikasi lengkap berformat teks ASCII tabel
 pub fn laporan_klasifikasi(y_asli: &[f64], y_pred: &[f64]) -> Result<String, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -228,6 +263,7 @@ pub fn laporan_klasifikasi(y_asli: &[f64], y_pred: &[f64]) -> Result<String, Str
 
 /// Mean Squared Error (MSE)
 pub fn mse(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -249,6 +285,7 @@ pub fn rmse(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
 
 /// Mean Absolute Error (MAE)
 pub fn mae(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -265,6 +302,7 @@ pub fn mae(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
 
 /// Koefisien Determinasi R-squared (R2 Score)
 pub fn r2_skor(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
@@ -283,7 +321,7 @@ pub fn r2_skor(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
     }
 
     if ss_tot == 0.0 {
-        return Ok(1.0); // Variance nol sempurna
+        return Ok(if ss_res == 0. { 1. } else { 0. });
     }
 
     Ok(1.0 - (ss_res / ss_tot))
@@ -291,6 +329,7 @@ pub fn r2_skor(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
 
 /// Mean Absolute Percentage Error (MAPE)
 pub fn mape(y_asli: &[f64], y_pred: &[f64]) -> Result<f64, String> {
+    periksa_angka(y_asli, y_pred)?;
     if y_asli.len() != y_pred.len() {
         return Err("Panjang y_asli dan y_pred harus sama".to_string());
     }
