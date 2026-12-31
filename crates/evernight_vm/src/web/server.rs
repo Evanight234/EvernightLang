@@ -16,16 +16,92 @@ use crate::vm::Vm;
 use evernight_core::EvernightError;
 use std::cell::RefCell;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const WORKER_COUNT: usize = 8;
+
+const MAX_SOCKET_QUEUE: usize = 64;
+const IO_LIMIT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy)]
+pub(super) struct Deadlines {
+    pub read: Duration,
+    pub response: Duration,
+}
+
+impl Default for Deadlines {
+    fn default() -> Self {
+        Self {
+            read: IO_LIMIT,
+            response: Duration::from_secs(30),
+        }
+    }
+}
+
+// Total batas baca sejak accept; cek shutdown meski klien tidak mengirim data.
+struct RequestReader<'a> {
+    stream: &'a mut TcpStream,
+    shutdown: &'a AtomicBool,
+    until: Instant,
+}
+impl Read for RequestReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.shutdown.load(Ordering::Relaxed) {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            self.stream
+                .set_read_timeout(Some(left.min(Duration::from_millis(100))))?;
+            match self.stream.read(buf) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue
+                }
+                r => return r,
+            }
+        }
+    }
+}
+
+struct ResponseWriter<'a> {
+    stream: &'a mut TcpStream,
+    until: Instant,
+}
+impl Write for ResponseWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.stream.set_write_timeout(Some(left))?;
+        self.stream.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+fn send_response(stream: &mut TcpStream, resp: &RawHttpResponse, head: bool) {
+    let mut out = ResponseWriter {
+        stream,
+        until: Instant::now() + IO_LIMIT,
+    };
+    let _ = tulis_respons_http(&mut out, resp, head);
+}
 
 pub struct WebServerConfig {
     pub host: String,
@@ -37,6 +113,7 @@ pub struct WebServerConfig {
 }
 
 struct HttpJob {
+    until: Instant,
     req: RawHttpRequest,
     resp_tx: mpsc::SyncSender<RawHttpResponse>,
 }
@@ -57,6 +134,16 @@ pub fn jalankan_server_tcp(
     app_rc: Rc<RefCell<WebApp>>,
     cfg: WebServerConfig,
     line: usize,
+) -> Result<(), EvernightError> {
+    jalankan_dengan_batas(vm, app_rc, cfg, line, Deadlines::default())
+}
+
+pub(super) fn jalankan_dengan_batas(
+    vm: &mut Vm,
+    app_rc: Rc<RefCell<WebApp>>,
+    cfg: WebServerConfig,
+    line: usize,
+    deadlines: Deadlines,
 ) -> Result<(), EvernightError> {
     let bind_addr = format!("{}:{}", cfg.host, cfg.port);
     let listener = TcpListener::bind(&bind_addr).map_err(|e| {
@@ -103,7 +190,7 @@ pub fn jalankan_server_tcp(
         return Ok(());
     }
 
-    let (accept_tx, accept_rx) = mpsc::sync_channel::<TcpStream>(64);
+    let (accept_tx, accept_rx) = mpsc::sync_channel::<(TcpStream, Instant)>(MAX_SOCKET_QUEUE);
     let accept_rx = Arc::new(Mutex::new(accept_rx));
     let (job_tx, job_rx) = mpsc::sync_channel::<HttpJob>(64);
 
@@ -113,7 +200,7 @@ pub fn jalankan_server_tcp(
             match listener.accept() {
                 Ok((stream, _)) => {
                     // Jangan tahan soket tanpa batas atau menghambat shutdown.
-                    match accept_tx.try_send(stream) {
+                    match accept_tx.try_send((stream, Instant::now())) {
                         Ok(()) => {}
                         Err(mpsc::TrySendError::Full(stream)) => drop(stream),
                         Err(mpsc::TrySendError::Disconnected(_)) => break,
@@ -138,7 +225,7 @@ pub fn jalankan_server_tcp(
         let tx = job_tx.clone();
         let w_shutdown = Arc::clone(&shutdown);
         worker_handles.push(thread::spawn(move || loop {
-            let stream = {
+            let (stream, accepted) = {
                 let guard = match rx.lock() {
                     Ok(g) => g,
                     Err(_) => break,
@@ -151,7 +238,7 @@ pub fn jalankan_server_tcp(
             if w_shutdown.load(Ordering::Relaxed) {
                 break;
             }
-            tangani_koneksi_worker(stream, &tx, max_body);
+            tangani_koneksi_worker(stream, &tx, max_body, &w_shutdown, accepted, deadlines);
         }));
     }
     drop(job_tx);
@@ -160,6 +247,11 @@ pub fn jalankan_server_tcp(
     while !shutdown.load(Ordering::Relaxed) {
         match job_rx.recv_timeout(Duration::from_millis(20)) {
             Ok(job) => {
+                // Jangan jalankan mutasi jika pekerjaan sudah kedaluwarsa di antrean.
+                if Instant::now() >= job.until {
+                    let _ = job.resp_tx.try_send(timeout_response());
+                    continue;
+                }
                 let resp = proses_permintaan(vm, &app_rc, job.req, line);
                 let _ = job.resp_tx.send(resp);
                 served += 1;
@@ -189,49 +281,73 @@ fn tangani_koneksi_worker(
     mut stream: TcpStream,
     job_tx: &mpsc::SyncSender<HttpJob>,
     max_body: usize,
+    shutdown: &AtomicBool,
+    accepted: Instant,
+    deadlines: Deadlines,
 ) {
-    let io_timeout = Some(Duration::from_secs(10));
-    // Pada Windows socket hasil accept dapat mewarisi mode nonblocking.
-    // Listener tetap nonblocking; worker membaca HTTP dengan batas waktu.
-    if stream.set_nonblocking(false).is_err()
-        || stream.set_read_timeout(io_timeout).is_err()
-        || stream.set_write_timeout(io_timeout).is_err()
-    {
+    if stream.set_nonblocking(false).is_err() {
         return;
     }
-
     let remote_ip = stream
         .peer_addr()
         .map(|a| a.ip().to_string())
-        .unwrap_or_else(|_| "127.0.0.1".to_string());
-
-    let req = match baca_permintaan_http(&mut stream, remote_ip, max_body) {
+        .unwrap_or_else(|_| "127.0.0.1".to_owned());
+    let until = accepted + deadlines.read;
+    let mut reader = RequestReader {
+        stream: &mut stream,
+        shutdown,
+        until,
+    };
+    let parsed = baca_permintaan_http(&mut reader, remote_ip, max_body);
+    if shutdown.load(Ordering::Relaxed) {
+        return;
+    }
+    if Instant::now() >= until {
+        send_response(
+            &mut stream,
+            &RawHttpResponse::text(408, "Waktu baca permintaan habis"),
+            false,
+        );
+        return;
+    }
+    let req = match parsed {
         Ok(Some(r)) => r,
         Ok(None) => return,
         Err(e) => {
-            let err_resp = RawHttpResponse::text(e.status, e.message);
-            let _ = tulis_respons_http(&mut stream, &err_resp, false);
+            send_response(
+                &mut stream,
+                &RawHttpResponse::text(e.status, e.message),
+                false,
+            );
             return;
         }
     };
-
     let is_head = req.method == "HEAD";
-    let (resp_tx, resp_rx) = mpsc::sync_channel::<RawHttpResponse>(1);
-    if job_tx.send(HttpJob { req, resp_tx }).is_err() {
-        let err_resp = RawHttpResponse::text(503, "Server web sedang berhenti");
-        let _ = tulis_respons_http(&mut stream, &err_resp, is_head);
-        return;
-    }
+    let (resp_tx, resp_rx) = mpsc::sync_channel(1);
+    let until = Instant::now() + deadlines.response;
+    let resp = if job_tx
+        .try_send(HttpJob {
+            req,
+            resp_tx,
+            until,
+        })
+        .is_err()
+    {
+        RawHttpResponse::text(503, "Server sibuk atau berhenti")
+    } else {
+        match resp_rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(r) => r,
+            Err(mpsc::RecvTimeoutError::Timeout) => timeout_response(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                RawHttpResponse::text(503, "Server berhenti")
+            }
+        }
+    };
+    send_response(&mut stream, &resp, is_head);
+}
 
-    match resp_rx.recv() {
-        Ok(resp) => {
-            let _ = tulis_respons_http(&mut stream, &resp, is_head);
-        }
-        Err(_) => {
-            let err_resp = RawHttpResponse::text(500, "Kesalahan internal actor VM web");
-            let _ = tulis_respons_http(&mut stream, &err_resp, is_head);
-        }
-    }
+fn timeout_response() -> RawHttpResponse {
+    RawHttpResponse::text(504, "Waktu tunggu respons habis")
 }
 
 pub fn simulasikan_permintaan(

@@ -13,7 +13,7 @@ use self::http::{
 };
 use self::router::{gabung_jalur, parse_pola, RuteWeb};
 use self::server::{
-    eksekusi_rantai, jalankan_server_tcp, muat_raw_berkas, nilai_validasi_header,
+    eksekusi_rantai, jalankan_dengan_batas, muat_raw_berkas, nilai_validasi_header,
     render_berkas_dengan_sisip, simulasikan_permintaan, MatchedTarget, WebServerConfig,
 };
 use self::template::render_template_str;
@@ -1207,6 +1207,7 @@ pub fn panggil_metode_web(
             };
             let mut max_body = DEFAULT_MAX_BODY_BYTES;
             let mut max_requests = None;
+            let mut deadlines = server::Deadlines::default();
             let mut senyap = false;
             let mut on_ready = None;
             let mut opsi_val: Option<&Value> = None;
@@ -1264,6 +1265,28 @@ pub fn panggil_metode_web(
                 if let Some(Value::Angka(p)) = m.get("port") {
                     port = try_web!(vm, rchunk, "WEB", line, validate_port(*p));
                 }
+                for (key, slot) in [
+                    ("batas_baca_ms", &mut deadlines.read),
+                    ("batas_respons_ms", &mut deadlines.response),
+                ] {
+                    if let Some(v) = m.get(key) {
+                        match v {
+                            Value::Angka(n)
+                                if (1.0..=86400000.0).contains(n) && n.fract() == 0.0 =>
+                            {
+                                *slot = std::time::Duration::from_millis(*n as u64)
+                            }
+                            _ => {
+                                return vm.raise_pub(
+                                    rchunk,
+                                    "WEB",
+                                    &format!("Opsi {key} harus bilangan bulat 1..86400000"),
+                                    line,
+                                )
+                            }
+                        }
+                    }
+                }
                 if let Some(Value::Angka(mb)) = m.get("maks_isi") {
                     if *mb >= 1.0 && mb.is_finite() {
                         max_body = *mb as usize;
@@ -1293,7 +1316,7 @@ pub fn panggil_metode_web(
             }
 
             let res_code = match &*rc.borrow() {
-                WebObj::Aplikasi(app_rc) => jalankan_server_tcp(
+                WebObj::Aplikasi(app_rc) => jalankan_dengan_batas(
                     vm,
                     app_rc.clone(),
                     WebServerConfig {
@@ -1305,6 +1328,7 @@ pub fn panggil_metode_web(
                         on_ready,
                     },
                     line,
+                    deadlines,
                 ),
                 _ => {
                     return vm.raise_pub(

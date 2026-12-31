@@ -1265,3 +1265,107 @@ fn http_client_timeout_stalled_socket() {
 
     stalled.join().unwrap();
 }
+
+#[test]
+fn live_deadline_dan_shutdown_pembaca_idle() {
+    let sandbox = TempSandbox::new("idle_deadline");
+    let dir = sandbox.path().to_path_buf();
+    let srv = thread::spawn(move || {
+        eksekusi_dir(
+            &dir,
+            r#"
+            impor "web"
+            variabel app = web.aplikasi()
+            app.get("/cek", fungsi(req) { kembali "ok" })
+            app.jalankan(0, "127.0.0.1", {
+                "senyap": benar, "maks_permintaan": 1,"batas_baca_ms":1500,
+                "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
+            })
+        "#,
+        )
+        .unwrap();
+    });
+    let port = tunggu_port(&sandbox.path().join("port.txt"));
+    let connect = || {
+        let s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s
+    };
+    let mut slow = connect();
+    slow.write_all(b"GET /cek HTTP/1.1\r\n").unwrap();
+    let mut r = String::new();
+    slow.read_to_string(&mut r).unwrap();
+    assert!(r.starts_with("HTTP/1.1 408"));
+    let _idle = connect();
+    let mut client = connect();
+    client
+        .write_all(b"GET /cek HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    r.clear();
+    client.read_to_string(&mut r).unwrap();
+    assert!(r.ends_with("ok"));
+    let start = Instant::now();
+    srv.join().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn live_job_kedaluwarsa_tidak_mengubah_state() {
+    let sandbox = TempSandbox::new("expired_job");
+    let dir = sandbox.path().to_path_buf();
+    let slow = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = slow.local_addr().unwrap();
+    let srv = thread::spawn(move || {
+        let source = r#"
+            impor "web"
+            variabel app = web.aplikasi()
+            variabel data = {"n":0}
+            app.get("/lambat", fungsi(req) {
+                web.ambil_url("http://TARGET/")
+                kembali "selesai"
+            })
+            app.get("/ubah", fungsi(req) { data.n = 1
+                kembali "diubah" })
+            app.get("/akhir", fungsi(req) {
+                app.berhenti()
+                kembali f"{data.n}"
+            })
+            app.jalankan(0, "127.0.0.1", {
+                "senyap": benar, "batas_respons_ms":350,
+                "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
+            })
+        "#
+        .replace("TARGET", &target.to_string());
+        eksekusi_dir(&dir, &source).unwrap();
+    });
+    let port = tunggu_port(&sandbox.path().join("port.txt"));
+    let request = |path: &str| {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(c, "GET /{path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        c
+    };
+    let mut first = request("lambat");
+    slow.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    let mut upstream = loop {
+        if let Ok((s, _)) = slow.accept() {
+            break s;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(10));
+    };
+    let mut second = request("ubah");
+    for s in [&mut first, &mut second] {
+        let mut r = String::new();
+        s.read_to_string(&mut r).unwrap();
+        assert!(r.starts_with("HTTP/1.1 504"), "{r}");
+    }
+    upstream
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    let mut r = String::new();
+    request("akhir").read_to_string(&mut r).unwrap();
+    assert!(r.ends_with("\r\n\r\n0"), "{r}");
+    srv.join().unwrap();
+}
