@@ -18,7 +18,10 @@ impl MatraArray {
         let expected: usize = if bentuk.is_empty() {
             0
         } else {
-            bentuk.iter().product()
+            bentuk
+                .iter()
+                .try_fold(1usize, |a, &b| a.checked_mul(b))
+                .ok_or("Dimensi larik terlalu besar")?
         };
         if data.len() != expected {
             return Err(format!(
@@ -85,6 +88,9 @@ impl MatraArray {
 
     /// Membuat deret angka dari `mulai` sampai sebelum `selesai` dengan `langkah`.
     pub fn rentang(mulai: f64, selesai: f64, langkah: f64) -> Result<Self, String> {
+        if !mulai.is_finite() || !selesai.is_finite() || !langkah.is_finite() {
+            return Err("Rentang memerlukan angka hingga".into());
+        }
         if langkah == 0.0 {
             return Err("Langkah rentang tidak boleh 0".to_string());
         }
@@ -99,12 +105,20 @@ impl MatraArray {
         if langkah > 0.0 {
             while curr < selesai - 1e-12 {
                 data.push(curr);
-                curr += langkah;
+                let next = curr + langkah;
+                if next == curr {
+                    return Err("Langkah terlalu kecil untuk mengubah nilai".into());
+                }
+                curr = next;
             }
         } else {
             while curr > selesai + 1e-12 {
                 data.push(curr);
-                curr += langkah;
+                let next = curr + langkah;
+                if next == curr {
+                    return Err("Langkah terlalu kecil untuk mengubah nilai".into());
+                }
+                curr = next;
             }
         }
         let n = data.len();

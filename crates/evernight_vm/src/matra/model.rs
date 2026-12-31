@@ -247,6 +247,12 @@ impl MatraModel {
             return Err("Data fitur X tidak boleh kosong".to_string());
         }
 
+        if rows.checked_mul(cols) != Some(x.data.len())
+            || !x.data.iter().all(|v| v.is_finite())
+            || y.is_some_and(|labels| labels.iter().any(|v| !v.is_finite()))
+        {
+            return Err("Data latih tidak valid".into());
+        }
         match &mut self.jenis {
             JenisModel::RegresiLinear {
                 bobot,
@@ -627,6 +633,36 @@ impl MatraModel {
     // INFERENSI (PREDICT / PREDIKSI)
     // =========================================================================
 
+    fn cek_fitur(&self, x: &MatraArray) -> Result<(), String> {
+        fn cocok(t: &NodePohon, d: usize) -> bool {
+            t.nilai_daun.is_some()
+                || (t.indeks_fitur < d
+                    && t.kiri.as_ref().is_some_and(|n| cocok(n, d))
+                    && t.kanan.as_ref().is_some_and(|n| cocok(n, d)))
+        }
+        let &[n, d] = x.bentuk.as_slice() else {
+            return Err("X harus matriks dua dimensi".into());
+        };
+        let valid = match &self.jenis {
+            JenisModel::RegresiLinear { bobot, .. } => bobot.len() == d,
+            JenisModel::RegresiLogistik {
+                bobot_per_kelas, ..
+            } => bobot_per_kelas.iter().all(|b| b.len() == d),
+            JenisModel::KMeans { pusat_klaster, .. } => pusat_klaster.iter().all(|b| b.len() == d),
+            JenisModel::PohonKeputusan { root, .. } => root.as_ref().is_some_and(|t| cocok(t, d)),
+            JenisModel::HutanAcak { pohon_list, .. } => pohon_list.iter().all(|t| cocok(t, d)),
+            JenisModel::KNN { cols, .. } => *cols == d,
+        };
+        if !valid
+            || d == 0
+            || n.checked_mul(d) != Some(x.data.len())
+            || !x.data.iter().all(|v| v.is_finite())
+        {
+            return Err("Jumlah fitur atau nilai X tidak valid".into());
+        }
+        Ok(())
+    }
+
     /// Memprediksi target untuk data masukan baru X
     pub fn prediksi(&self, x: &MatraArray) -> Result<MatraArray, String> {
         if !self.fitted {
@@ -638,6 +674,7 @@ impl MatraModel {
         if x.bentuk.len() != 2 {
             return Err("Matriks X untuk prediksi harus 2 dimensi".to_string());
         }
+        self.cek_fitur(x)?;
         let rows = x.bentuk[0];
         let cols = x.bentuk[1];
 
@@ -751,7 +788,7 @@ impl MatraModel {
                     }
 
                     // Urutkan jarak terkecil
-                    jarak_list.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+                    jarak_list.sort_by(|a, b| a.0.total_cmp(&b.0));
                     let top_k = &jarak_list[..(*k).min(jarak_list.len())];
 
                     if *is_klasifikasi {
@@ -763,7 +800,7 @@ impl MatraModel {
                         let mut best_label = 0;
                         let mut max_count = 0;
                         for (lbl, cnt) in counts {
-                            if cnt > max_count {
+                            if cnt > max_count || (cnt == max_count && lbl < best_label) {
                                 max_count = cnt;
                                 best_label = lbl;
                             }
@@ -862,6 +899,7 @@ impl MatraModel {
         if !self.fitted {
             return Err("Model belum dilatih".to_string());
         }
+        self.cek_fitur(x)?;
         let rows = x.bentuk[0];
         let cols = x.bentuk[1];
 
@@ -1087,4 +1125,19 @@ impl MatraModel {
         let sum_sq: f64 = indices.iter().map(|&idx| (y[idx] - mean).powi(2)).sum();
         sum_sq / total
     }
+}
+
+#[test]
+fn matriks_prediksi_tidak_cocok_ditolak() {
+    let mut m = MatraModel::regresi_logistik(None, Some(10));
+    m.latih(
+        &MatraArray::dari_vektor_2d(vec![0., 1.], 2, 1),
+        Some(&[0., 1.]),
+    )
+    .unwrap();
+    let x = MatraArray::dari_vektor_2d(vec![1., 2.], 1, 2);
+    assert!(m.prediksi(&x).is_err());
+    assert!(m
+        .prediksi_probabilitas(&MatraArray::dari_vektor(vec![1.], vec![1]))
+        .is_err());
 }

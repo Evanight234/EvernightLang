@@ -27,20 +27,13 @@ impl PipaKerja {
             _ => return Err("Input X untuk PipaKerja harus berupa MatraArray".to_string()),
         };
 
-        let targets: Option<Vec<f64>> = match y_val {
-            Value::Larik(l) => Some(l.borrow().data.clone()),
-            Value::Daftar(d) => {
-                let mut v = Vec::new();
-                for item in d.borrow().iter() {
-                    if let Value::Angka(n) = item {
-                        v.push(*n);
-                    }
-                }
-                Some(v)
-            }
-            _ => None,
-        };
-
+        let targets = target(y_val)?;
+        if self.tahapan.iter().enumerate().any(|(i, (_, v))| {
+            !matches!(v, Value::Transformer(_))
+                && !(i + 1 == self.tahapan.len() && matches!(v, Value::Model(_)))
+        }) {
+            return Err("Tahap pipa tidak valid atau model bukan di akhir".into());
+        }
         let n = self.tahapan.len();
         for (i, (_nama, step)) in self.tahapan.iter_mut().enumerate() {
             match step {
@@ -101,5 +94,23 @@ impl PipaKerja {
         }
 
         Ok(Value::Larik(Rc::new(RefCell::new(current_x))))
+    }
+}
+
+pub(crate) fn target(v: &Value) -> Result<Option<Vec<f64>>, String> {
+    match v {
+        Value::Kosong => Ok(None),
+        Value::Larik(a) => Ok(Some(a.borrow().data.clone())),
+        Value::Daftar(d) => d
+            .borrow()
+            .iter()
+            .enumerate()
+            .map(|(i, x)| match x {
+                Value::Angka(n) if n.is_finite() => Ok(*n),
+                _ => Err(format!("Target indeks {i} harus angka hingga")),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
+        _ => Err("Target harus larik atau daftar angka".into()),
     }
 }

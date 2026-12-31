@@ -12,9 +12,11 @@ fungsi utama() {
 }
 ```
 
-**Versi Aktif: v0.5.1**
+**Versi Aktif: v0.5.2**
 
-[Catatan rilis](version/catatan-0.5.1.txt) · [Panduan instalasi](docs/instalasi.md) · [SHA-256](paket/SHA256SUMS.txt)
+**Matra:** hitung ulang hasil [validasi silang](docs/validasi-silang.md) dari v0.5.1. Skor lama dari fungsi ini tidak dihitung dari data.
+
+[Catatan rilis](version/catatan-0.5.2.txt) · [Panduan instalasi](docs/instalasi.md) · [SHA-256](paket/SHA256SUMS.txt)
 
 Untuk pengembangan dari USB, jalankan PowerShell: `.\dev-local.ps1 test --workspace --locked`. Cache build disimpan di komputer.
 

@@ -6,7 +6,7 @@ use crate::bytecode::{Chunk, OpCode};
 use crate::compiler::Compiler;
 
 use crate::matra::{
-    JenisTransformer, KLipat, MatraArray, MatraCallback, MatraJaringan, MatraLapisan, MatraLoss,
+    JenisTransformer, MatraArray, MatraCallback, MatraJaringan, MatraLapisan, MatraLoss,
     MatraModel, MatraOptimizer, MatraPelatih, MatraPlot, MatraTabel, MatraTransformer,
     PencarianKisi, PipaKerja, Smote, TalaBayes,
 };

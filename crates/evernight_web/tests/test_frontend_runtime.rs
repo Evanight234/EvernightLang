@@ -1054,3 +1054,21 @@ fn test_transpiler_tolak_modul_web_server() {
     assert_eq!(err.code, "FILE");
     assert!(err.message.contains("dom"));
 }
+
+#[test]
+fn sinyal_otomatis_berhenti_setelah_hapus() {
+    let out = run_eve_in_mock_browser(
+        r#"
+impor "dom"
+variabel s = dom.sinyal(1)
+variabel a = dom.buat("div", {"teks":s})
+variabel b = dom.buat("div", {"teks":s})
+a.hapus()
+s.atur(2)
+cetak(a.teks())
+cetak(b.teks())
+"#,
+        "",
+    );
+    assert_eq!(out, ["1", "2"]);
+}

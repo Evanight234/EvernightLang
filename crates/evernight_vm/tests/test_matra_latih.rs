@@ -287,3 +287,74 @@ fn test_pencarian_kisi_parameter() {
         assert_eq!(list[1], Value::Angka(4.0));
     }
 }
+
+#[test]
+fn validasi_silang_sesuai_data_dan_tidak_mengubah_model() {
+    let (r, out) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+variabel X = mt.larik([[0],[1],[2],[3],[4],[5]])
+variabel m = mt.model.knn(1, "euclidean")
+m.latih(X, mt.larik([9,9,9,9,9,9]))
+variabel cv = mt.latih.KFold(3, salah, 17)
+cetak(mt.latih.validasi_silang(m, X, [0,0,0,0,0,0], cv, "akurasi"))
+cetak(mt.latih.cross_val_score(m, X, [0,1,0,1,0,1], 2, "akurasi"))
+cetak(cv.seed)
+kembali m.prediksi(X)[0]
+"#,
+    );
+    assert_eq!(r.unwrap(), Value::Angka(9.));
+    assert_eq!(out[0], "[1, 1, 1]");
+    let target = 1.0 / 3.0;
+    assert_eq!(out[1], format!("[{target}, {target}]"));
+    assert_eq!(out[2], "17");
+}
+
+#[test]
+fn validasi_silang_menolak_konfigurasi_rusak() {
+    for arg in [
+        "[0,1],2",
+        "[0,1,0,1],5",
+        "[0,1,0,1],1",
+        "[0,1,0,1],2.5",
+        "[0,1,0,1],2, \"mse\"",
+        "[0,1,0,1],mt.latih.LipatanBerlapis(3)",
+        "[0,1,\"x\",0,1],2",
+    ] {
+        let s = format!(
+            r#"impor "matra" sebagai mt
+kembali mt.validasi_silang(mt.model.knn(1,"euclidean"),mt.larik([[0],[1],[2],[3]]),{arg})"#
+        );
+        assert!(eksekusi_output(&s).0.is_err(), "{arg}");
+    }
+}
+
+#[test]
+fn validasi_pipa_dan_stratifikasi() {
+    let (r, out) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+variabel X = mt.larik([[0],[1],[10],[11]])
+variabel m = mt.model.knn(1, "euclidean")
+variabel sc = mt.pra.Standarisasi()
+variabel p = mt.alur.PipaKerja([["skala",sc],["model",m]])
+cetak(mt.validasi_silang(p,X,[0,0,1,1],mt.latih.LipatanBerlapis(2)))
+cetak(mt.validasi_silang(p,X,[0,0,1,1],mt.KLipat(2)))
+"#,
+    );
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(out, ["[1, 1]", "[0, 0]"]);
+}
+
+#[test]
+fn regresi_konstan_memiliki_galat_nol_di_kedua_lipatan() {
+    let (r, out) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+variabel X = mt.larik([[0],[1],[2],[3]])
+cetak(mt.validasi_silang(mt.RegresiLinear(),X,[3,3,3,3],2,"mse"))
+"#,
+    );
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(out, ["[0, 0]"]);
+}

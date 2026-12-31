@@ -11,6 +11,8 @@ pub mod syaraf;
 pub mod tabel;
 pub mod tala;
 pub mod uji;
+pub(crate) mod validasi;
+pub const MATRA_FN_STRATA: u16 = 1062;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -585,7 +587,13 @@ pub fn buat_modul_matra() -> Value {
     latih_map.insert("split".to_string(), fn_pisah_data.clone());
     latih_map.insert("KLipat".to_string(), fn_klipat.clone());
     latih_map.insert("KFold".to_string(), fn_klipat.clone());
-    latih_map.insert("LipatanBerlapis".to_string(), fn_klipat.clone());
+    latih_map.insert(
+        "LipatanBerlapis".to_string(),
+        Value::FungsiAsli {
+            name: "LipatanBerlapis".into(),
+            id: MATRA_FN_STRATA,
+        },
+    );
     latih_map.insert("validasi_silang".to_string(), fn_validasi_silang.clone());
     latih_map.insert("cross_val_score".to_string(), fn_validasi_silang.clone());
     map.insert(

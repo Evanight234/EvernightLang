@@ -2,7 +2,7 @@
   "name": "evernight-language",
   "displayName": "EvernightLanguage",
   "description": "Bahasa pemrograman Indonesia: syntax highlighting, tema Nusantara, snippet, dan autocomplete.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "Satriyo",
   "author": {
     "name": "Satriyo"

@@ -1,0 +1,8 @@
+EvernightLanguage v0.5.2 - Koreksi validasi silang Matra
+
+Penting: hitung ulang skor dari validasi_silang dan cross_val_score v0.5.1.
+Skor tetap 0.95 pada jalur tersebut bukan hasil evaluasi model.
+Model terawasi dan prapemroses kini dilatih ulang per lipatan.
+KLipat/KFold dan LipatanBerlapis memeriksa jumlah sampel, k dan seed.
+Input prediksi yang tidak cocok ditolak. Rentang angka yang tidak bergerak dihentikan.
+Antrean koneksi server dibatasi. Binding DOM otomatis dilepas saat elemen dihapus.

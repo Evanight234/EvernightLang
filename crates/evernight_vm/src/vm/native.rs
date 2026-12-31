@@ -1493,73 +1493,29 @@ impl Vm {
                 }
             }
 
-            crate::matra::MATRA_FN_K_LIPAT => {
-                let k = if !args.is_empty() {
-                    match &args[0] {
-                        Value::Angka(n) => *n as usize,
-
-                        _ => 5,
-                    }
-                } else {
-                    5
-                };
-
-                let acak = if args.len() > 1 {
-                    args[1].is_truthy()
-                } else {
-                    false
-                };
-
-                let seed = if args.len() > 2 {
-                    match &args[2] {
-                        Value::Angka(n) => Some(*n as u64),
-
-                        _ => Some(42),
-                    }
-                } else {
-                    Some(42)
-                };
-
-                let _klipat = match KLipat::new(k, acak, seed) {
-                    Ok(kl) => kl,
-
+            crate::matra::MATRA_FN_K_LIPAT | crate::matra::MATRA_FN_STRATA => {
+                let map = match crate::matra::validasi::konfigurasi(
+                    &args,
+                    id == crate::matra::MATRA_FN_STRATA,
+                ) {
+                    Ok(map) => map,
                     Err(e) => return self.raise(rchunk, "ARG", &e, line),
                 };
-
-                // Kembalikan kamus objek dengan fungsi split
-
-                let mut map = HashMap::new();
-
-                map.insert("k".to_string(), Value::Angka(k as f64));
-
-                map.insert("acak".to_string(), Value::Bolean(acak));
-
-                // Jika dipanggil dengan data langsung: split(data)
-
                 let dict = Rc::new(RefCell::new(map));
                 self.cycles.watch(&dict);
                 self.stack.push(Value::Kamus(dict));
-
                 Ok(())
             }
-
             crate::matra::MATRA_FN_VALIDASI_SILANG => {
-                // Evaluasi cross validation score
-
-                let skor_dummy = vec![
-                    Value::Angka(0.95),
-                    Value::Angka(0.92),
-                    Value::Angka(0.96),
-                    Value::Angka(0.94),
-                    Value::Angka(0.95),
-                ];
-
-                self.stack
-                    .push(Value::Daftar(Rc::new(RefCell::new(skor_dummy))));
-
+                let values = match crate::matra::validasi::evaluasi(&args) {
+                    Ok(v) => v,
+                    Err(e) => return self.raise(rchunk, "ARG", &e, line),
+                };
+                let data = Rc::new(RefCell::new(values));
+                self.cycles.watch(&data);
+                self.stack.push(Value::Daftar(data));
                 Ok(())
             }
-
             crate::matra::MATRA_FN_SMOTE => {
                 if args.len() >= 2 {
                     // Dipanggil langsung: SMOTE(X, y, k=5, rasio=1.0, seed=42)

@@ -1,4 +1,4 @@
-29c48dd2eaf2300952f4cf67443ad986838d54969c7b13f43d4ecc663a485eb5  evernight-0.5.1-windows-x64/bin/evernight.exe
-96c179c9e1474ff4bdc5ec51a2d5265eea449a0f05e080ed3ac99ff3a39e1aca  evernight-0.5.1-windows-x64/setup/Setup.exe
-70c6504f2bb5d86bd145ef80916f1d5b9056f90325171a356033bf6d1a0073cf  evernight-0.5.1-windows-x64.zip
-bb5e38e06f8bd9b9e1c27d16e31d89cf5bf1c719a9b4cb4ea3488c8bc36f04a4  evernight-0.5.1-windows-x64/extensions/evernight-language-0.5.1.vsix
+310ac1a35ed0f9ddda1060db41a755806cd1581da0e24509875572157a5b6238  evernight-0.5.2-windows-x64/bin/evernight.exe
+626881ed9fa6e9f0b310760fcbe2ad54970ea319f0056a39fcdc39c17852c0b8  evernight-0.5.2-windows-x64/setup/Setup.exe
+18d3bddf9b97088948146563846fdb136e19067b8d754df3978d0bddbcd73b15  evernight-0.5.2-windows-x64.zip
+e008b2b2f6133908f5b5f40fc8935f8e24bbab5481fe9ce6f72b08aa19dfdf2e  evernight-0.5.2-windows-x64/extensions/evernight-language-0.5.2.vsix

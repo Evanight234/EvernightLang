@@ -18,7 +18,7 @@ $inst = $PSScriptRoot
 if (-not $Versi) {
     $vf = Join-Path $akar "version\version"
     if (Test-Path $vf) { $Versi = (Get-Content $vf).Trim() }
-    else { $Versi = "0.2.0" }
+    else { throw "version/version tidak ditemukan" }
 }
 
 Write-Host "== Bangun Installer EvernightLanguage v$Versi ==" -ForegroundColor Cyan
@@ -63,7 +63,7 @@ if (Test-Path $vsix) {
 
 $panduan = Join-Path $akar "paket\evernight-$Versi-windows-x64\docs\PANDUAN.txt"
 if (-not (Test-Path $panduan)) {
-    $panduan = Join-Path $akar "paket\evernight-0.1.0-windows-x64\docs\PANDUAN.txt"
+    throw "Panduan versi $Versi tidak ditemukan"
 }
 if (Test-Path $panduan) {
     Copy-Item $panduan (Join-Path $payload "PANDUAN.txt") -Force

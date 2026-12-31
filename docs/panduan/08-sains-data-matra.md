@@ -34,7 +34,7 @@ di dalam compiler dan runtime EvernightLanguage.
 | `matra.larik` | Tensor n-dimensi, aljabar linier, operasi statistik | NumPy, SciPy |
 | `matra.tabel` | Struktur `Tabel` (DataFrame), I/O CSV lokal, filter & groupby | Pandas, Polars |
 | `matra.grafik` | Pembuat visualisasi vektor SVG mandiri | Matplotlib, Seaborn |
-| `matra.latih` & `matra.alur` | Pemisahan data, validasi silang K-Fold, Pipeline anti-bocor | Scikit-learn (`model_selection`, `Pipeline`) |
+| `matra.latih` & `matra.alur` | Pemisahan data, validasi silang K-Fold, [evaluasi model dan pipeline per lipatan](../validasi-silang.md) | Scikit-learn (`model_selection`, `Pipeline`) |
 | `matra.seimbang` | Penyeimbangan kelas sampel data minoritas (`SMOTE`) | Imbalanced-learn (`imblearn`) |
 | `matra.model` | Model regresi, klasifikasi KNN/Tree/Forest, clustering KMeans | Scikit-learn (`linear_model`, `ensemble`, dll) |
 | `matra.metrik` | Metrik evaluasi akurasi, F1, MSE, dan laporan klasifikasi | Scikit-learn (`metrics`) |

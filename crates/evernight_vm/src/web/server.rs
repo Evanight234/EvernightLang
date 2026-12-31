@@ -103,7 +103,7 @@ pub fn jalankan_server_tcp(
         return Ok(());
     }
 
-    let (accept_tx, accept_rx) = mpsc::channel::<TcpStream>();
+    let (accept_tx, accept_rx) = mpsc::sync_channel::<TcpStream>(64);
     let accept_rx = Arc::new(Mutex::new(accept_rx));
     let (job_tx, job_rx) = mpsc::sync_channel::<HttpJob>(64);
 
@@ -112,8 +112,11 @@ pub fn jalankan_server_tcp(
         while !listener_shutdown.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
-                    if accept_tx.send(stream).is_err() {
-                        break;
+                    // Jangan tahan soket tanpa batas atau menghambat shutdown.
+                    match accept_tx.try_send(stream) {
+                        Ok(()) => {}
+                        Err(mpsc::TrySendError::Full(stream)) => drop(stream),
+                        Err(mpsc::TrySendError::Disconnected(_)) => break,
                     }
                 }
                 Err(ref e) if e.kind() == ErrorKind::WouldBlock => {

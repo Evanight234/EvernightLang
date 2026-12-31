@@ -65,6 +65,26 @@
     return null;
   }
 
+  const nodeEffects = new WeakMap();
+  function bindEffect(node, fn) {
+    const stop = createEffect(fn);
+    if (!nodeEffects.has(node)) nodeEffects.set(node, []);
+    nodeEffects.get(node).push(stop);
+  }
+
+  function releaseChildren(node) {
+    for (const child of Array.from(node.childNodes || [])) releaseTree(child);
+  }
+
+  function releaseTree(node) {
+    const stops = nodeEffects.get(node);
+    if (stops) {
+      nodeEffects.delete(node);
+      for (const stop of stops) stop();
+    }
+    releaseChildren(node);
+  }
+
   function appendAny(rawParent, items, insertFirst) {
     if (!rawParent) return;
     const flat = [];
@@ -83,14 +103,14 @@
       if (item === null || item === undefined) continue;
       if (item && item.__evIsSignal && typeof document !== "undefined" && typeof document.createTextNode === "function") {
         const tn = document.createTextNode("");
-        createEffect(function () { tn.textContent = ev.toStr(item.ambil()); });
+        bindEffect(tn, function () { tn.textContent = ev.toStr(item.ambil()); });
         if (insertFirst && rawParent.firstChild) rawParent.insertBefore(tn, rawParent.firstChild);
         else rawParent.appendChild(tn);
         continue;
       }
       if (typeof item === "function" && typeof document !== "undefined" && typeof document.createTextNode === "function") {
         const tn = document.createTextNode("");
-        createEffect(function () { tn.textContent = ev.toStr(item()); });
+        bindEffect(tn, function () { tn.textContent = ev.toStr(item()); });
         if (insertFirst && rawParent.firstChild) rawParent.insertBefore(tn, rawParent.firstChild);
         else rawParent.appendChild(tn);
         continue;
@@ -125,11 +145,13 @@
       ke_teks: function () { return "<elemen " + (raw.tagName ? raw.tagName.toLowerCase() : "dom") + ">"; },
       teks: function (s) {
         if (arguments.length === 0) return raw.textContent || "";
+        releaseChildren(raw);
         raw.textContent = ev.toStr(s);
         return w;
       },
       html: function (s) {
         if (arguments.length === 0) return raw.innerHTML || "";
+        releaseChildren(raw);
         raw.innerHTML = ev.toStr(s);
         return w;
       },
@@ -228,10 +250,12 @@
         return w;
       },
       kosongkan: function () {
+        releaseChildren(raw);
         raw.textContent = "";
         return w;
       },
       hapus: function () {
+        releaseTree(raw);
         if (typeof raw.remove === "function") raw.remove();
         else if (raw.parentNode && typeof raw.parentNode.removeChild === "function") {
           raw.parentNode.removeChild(raw);
@@ -431,7 +455,7 @@
         const val = attrs[k];
         if (k === "kelas" || k === "class") {
           if (val && val.__evIsSignal) {
-            createEffect(function () { el.kelas(val.ambil()); });
+            bindEffect(el.asli, function () { el.kelas(val.ambil()); });
           } else {
             el.kelas(val);
           }
@@ -443,13 +467,13 @@
           }
         } else if (k === "nilai" || k === "value") {
           if (val && val.__evIsSignal) {
-            createEffect(function () { el.nilai(val.ambil()); });
+            bindEffect(el.asli, function () { el.nilai(val.ambil()); });
           } else {
             el.nilai(val);
           }
         } else if (k === "teks") {
           if (val && val.__evIsSignal) {
-            createEffect(function () { el.teks(val.ambil()); });
+            bindEffect(el.asli, function () { el.teks(val.ambil()); });
           } else {
             el.teks(val);
           }
@@ -457,7 +481,7 @@
           const evKey = k.slice(5);
           el.saat(evKey, val);
         } else if (val && val.__evIsSignal) {
-          createEffect(function () { el.atribut(k, val.ambil()); });
+          bindEffect(el.asli, function () { el.atribut(k, val.ambil()); });
         } else {
           el.atribut(k, val);
         }

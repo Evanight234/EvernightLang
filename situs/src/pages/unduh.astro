@@ -3,11 +3,8 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import Base from '../layouts/Base.astro';
 
-let versi = '0.5.1';
+const versi = readFileSync(join(process.cwd(), '..', 'version', 'version'), 'utf8').trim();
 let sha = '';
-try {
-  versi = readFileSync(join(process.cwd(), '..', 'version', 'version'), 'utf8').trim();
-} catch {}
 try {
   sha = readFileSync(join(process.cwd(), '..', 'paket', 'SHA256SUMS.txt'), 'utf8').trim();
 } catch {}
@@ -36,7 +33,7 @@ const barisSha = sha
     <div class="max-w-5xl mx-auto px-5 md:px-8 py-12 text-center">
       <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-[#1C1B22]" data-i18n="unduh.judul">Unduh Evernight</h1>
       <p class="mt-3 font-mono text-sm text-[#5B54B8]">v{versi} · Windows x64</p>
-      <p class="mt-4 mx-auto max-w-2xl text-[#464052]" data-en="Recursive calls now use arguments directly from the VM stack. List operations no longer shift the remaining elements after each step.">Fungsi rekursif kini membaca argumen langsung dari stack VM. Operasi daftar tidak lagi menggeser sisa elemen pada setiap langkah.</p>
+      <p class="mt-4 mx-auto max-w-2xl text-[#464052]" data-en="Matra now evaluates each fold separately. Recalculate cross-validation scores from 0.5.1.">Matra kini menghitung skor tiap lipatan secara terpisah. Hitung ulang hasil validasi silang dari versi 0.5.1.</p>
       <div class="mt-5 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm font-semibold text-[#5B54B8]">
         <a class="underline" href={urlExe} data-en="Download evernight.exe">Unduh evernight.exe</a>
         <a class="underline" href={'https://github.com/Evanight234/EvernightLang/raw/main/version/evernight-language-' + versi + '.vsix'} data-en="VS Code extension">Ekstensi VS Code</a>

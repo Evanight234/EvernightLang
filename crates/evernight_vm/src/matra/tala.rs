@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 /// Generator kombinasi Cartesian Product dari ruang parameter
 pub fn bangun_kisi_parameter(ruang: &HashMap<String, Vec<Value>>) -> Vec<HashMap<String, Value>> {
-    let keys: Vec<String> = ruang.keys().cloned().collect();
+    let mut keys: Vec<String> = ruang.keys().cloned().collect();
+    keys.sort();
     if keys.is_empty() {
         return Vec::new();
     }
@@ -91,7 +92,10 @@ impl TalaBayes {
         let mut rng = AcakLcg::new(self.seed.unwrap_or(42) + self.riwayat.len() as u64 * 31);
         let mut saran = HashMap::new();
 
-        for (k, vals) in &self.ruang_parameter {
+        let mut keys: Vec<_> = self.ruang_parameter.keys().collect();
+        keys.sort();
+        for k in keys {
+            let vals = &self.ruang_parameter[k];
             if !vals.is_empty() {
                 // Jika sudah ada riwayat dan acak < 0.7, condong ke nilai di sekitar yang terbaik (eksploitasi)
                 if !self.parameter_terbaik.is_empty() && rng.next_f64() < 0.65 {
