@@ -17,8 +17,10 @@ Semua item harus terpenuhi sebelum tag `v1.0` dibuat.
 
 ## 2. Bytecode & VM
 
-- [x] 53 opcode v1 (frozen — tambah/hapus opcode = breaking change)
-- [x] `BYTECODE_VERSION = 1` (golden test: `opcode_v1_daftar_lengkap`)
+Lihat [katalog dan kontrak uji](../../docs/kapabilitas.md). Centang historis bukan pengganti log CI kandidat.
+
+- [x] Opcode v3 (frozen — tambah/hapus opcode = breaking change)
+- [x] `BYTECODE_VERSION = 3` (golden test: `opcode_v3_daftar_lengkap`)
 - [x] VM: stack-based, call frames, error handling (try/catch), sandbox path
 
 ## 3. Standard Library

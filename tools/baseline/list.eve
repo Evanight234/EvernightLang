@@ -1,0 +1,10 @@
+impor daftar
+variabel i = 0
+variabel hasil = 0
+selama i < 10000 {
+ variabel xs = peta([1,2,3,4,5,6,7,8,9,10], fungsi(x){ kembali x*2 })
+ variabel ys = saring(xs,fungsi(x){kembali x%4==0})
+ hasil += lipat(ys,0,fungsi(a,x){kembali a+x})
+ i += 1
+}
+cetak(hasil)

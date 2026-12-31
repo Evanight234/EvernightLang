@@ -80,14 +80,15 @@ const HOVER_INFO: &[(&str, &str)] = &[
 
 pub fn hover(text: &str, line: usize, col: usize) -> Option<Value> {
     let current_line = text.lines().nth(line)?;
-    let safe_col = col.min(current_line.len());
+    let safe_col = crate::byte_col(current_line, col);
 
     let before = &current_line[..safe_col];
     let after = &current_line[safe_col..];
 
     let word_start = before
-        .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-        .map_or(0, |i| i + 1);
+        .char_indices()
+        .rfind(|(_, c)| !c.is_alphanumeric() && *c != '_')
+        .map_or(0, |(i, c)| i + c.len_utf8());
     let word_end = after
         .find(|c: char| !c.is_alphanumeric() && c != '_')
         .unwrap_or(after.len());

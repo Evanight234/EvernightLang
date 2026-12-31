@@ -5416,4 +5416,21 @@ mod memory_tests {
         vm.run(code("variabel ok = 1")).unwrap();
         assert_eq!(vm.cycles.count(), 0);
     }
+
+    #[test]
+    fn pulih_setelah_callback_dan_galat_memori() {
+        let mut vm = Vm::new();
+        vm.run_incremental(code("variabel tetap_hidup = 41"))
+            .unwrap();
+        for src in [
+            "impor daftar\npeta([1],fungsi(x){ lempar \"uji\" })",
+            "impor string\nulang_teks(\"abc\",10000000)",
+        ] {
+            assert!(vm.run_incremental(code(src)).is_err());
+            assert_eq!(
+                vm.run_incremental(code("kembali tetap_hidup + 1")).unwrap(),
+                Value::Angka(42.)
+            );
+        }
+    }
 }

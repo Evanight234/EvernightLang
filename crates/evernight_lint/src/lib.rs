@@ -831,3 +831,10 @@ mod tests {
         assert!(kode(&h_bad, "WKHURUF"), "{:?}", h_bad.peringatan);
     }
 }
+
+#[test]
+fn kontrak_unicode() {
+    let result = lint("fungsi uji(a,b,c,d,e) { kembali a+b+c+d+e }\ncetak(\"🌙\")").unwrap();
+    assert!(result.peringatan.iter().any(|w| w.code == "WKPARAM"));
+    assert!(lint("variabel x = ").is_err());
+}

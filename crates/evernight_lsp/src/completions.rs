@@ -240,7 +240,7 @@ const STDLIB: &[(&str, &[&str])] = &[
 
 pub fn complete(text: &str, line: usize, col: usize) -> Vec<Value> {
     let current_line = text.lines().nth(line).unwrap_or("");
-    let safe_col = col.min(current_line.len());
+    let safe_col = crate::byte_col(current_line, col);
     let prefix = &current_line[..safe_col];
 
     if let Some(modul) = detect_import_module(text, line) {

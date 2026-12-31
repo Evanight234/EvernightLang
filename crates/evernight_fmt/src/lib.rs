@@ -476,3 +476,11 @@ mod tests {
         assert_eq!(f(&f(sudah_rapi)), sudah_rapi);
     }
 }
+
+#[test]
+fn kontrak_unicode() {
+    let src = "variabel x=\"🌙\"\r\ncetak(x)\r\n";
+    let first = format(src).unwrap();
+    assert_eq!(format(&first).unwrap(), first);
+    assert!(sudah_rapi(&first).unwrap());
+}
