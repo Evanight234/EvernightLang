@@ -11,7 +11,7 @@ import time
 
 
 @contextmanager
-def fixture(exe):
+def fixture(exe, load=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         app = root / "app"
@@ -33,6 +33,10 @@ def fixture(exe):
             "senyap": benar,
             "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
         })""")
+        if load:
+            (app / "dist" / "fixture.txt").write_bytes(b"x" * 65536)
+            route = 'app.dapatkan("/qa", fungsi() { kembali { "data": "' + "x" * 1013 + '" } })'
+            server = server.replace('app.jalankan(0,', route + chr(10) + 'app.jalankan(0,')
         (app / "qa.eve").write_text(server, encoding="utf8")
         proc = subprocess.Popen([exe, "qa.eve"], cwd=app)
         try:
