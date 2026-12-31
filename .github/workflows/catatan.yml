@@ -1,0 +1,20 @@
+name: Catatan
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: cargo build --locked --bin evernight
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium firefox
+      - run: python tools/qa/catatan.py target/debug/evernight

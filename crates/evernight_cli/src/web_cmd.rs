@@ -795,6 +795,10 @@ pub(crate) fn bangun_direktori(src_path: &Path, dist_path: &Path, komentar_baris
         .canonicalize()
         .unwrap_or_else(|_| dist_path.to_path_buf());
 
+    if canon_src.starts_with(&canon_dist) {
+        eprintln!("BAHAYA [FILE]: Output tidak boleh sama dengan atau menaungi sumber");
+        return 1;
+    }
     let mut berkas = Vec::new();
     kumpulkan_berkas(&canon_src, &canon_src, Some(&canon_dist), &mut berkas);
 
@@ -810,7 +814,18 @@ pub(crate) fn bangun_direktori(src_path: &Path, dist_path: &Path, komentar_baris
         let Ok(rel) = abs_path.strip_prefix(&canon_src) else {
             continue;
         };
-        let target = dist_path.join(rel);
+        let target = canon_dist.join(rel);
+        if target
+            .ancestors()
+            .take_while(|p| *p != canon_dist)
+            .any(|p| p.is_symlink())
+        {
+            eprintln!(
+                "BAHAYA [FILE]: Tautan di jalur keluaran: {}",
+                target.display()
+            );
+            return 1;
+        }
         let ext = abs_path
             .extension()
             .and_then(|e| e.to_str())
@@ -896,6 +911,26 @@ fn kumpulkan_berkas(dir: &Path, _root: &Path, skip_dir: Option<&Path>, out: &mut
     let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
+        let nama = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if p.is_symlink()
+            || nama.starts_with('.')
+            || matches!(
+                nama.as_str(),
+                "private"
+                    | "privat"
+                    | "secrets"
+                    | "credentials.json"
+                    | "secrets.json"
+                    | "package-lock.json"
+                    | "package.json"
+            )
+        {
+            continue;
+        }
         if p.is_dir() {
             let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if matches!(name, "dist" | ".git" | "target" | "node_modules") {

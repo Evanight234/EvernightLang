@@ -1,0 +1,89 @@
+"""Run against an isolated copy; never bind a fixed port or touch the user's notes."""
+from contextlib import contextmanager
+from pathlib import Path
+import gzip
+import hashlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+@contextmanager
+def fixture(exe):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        app = root / "app"
+        shutil.copytree("examples/web/fullstack_app", app, ignore=shutil.ignore_patterns("dist"))
+        manifests = []
+        for folder in ["first", "dist"]:
+            out = app / folder
+            before = time.monotonic()
+            subprocess.run([exe, "build", "web", app, "-o", out], check=True)
+            manifest = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in out.rglob("*") if p.is_file()}
+            print(folder, manifest, "seconds", time.monotonic() - before,
+                  "html.gz", len(gzip.compress((out / "index.html").read_bytes())))
+            manifests.append(manifest)
+        assert manifests[0] == manifests[1] and "index.html" in manifests[0]
+        server = (app / "server.eve").read_text(encoding="utf8")
+        assert server.count("app.jalankan()") == 1
+        server = server.replace("app.jalankan()", """app.jalankan(0, "127.0.0.1", {
+            "senyap": benar,
+            "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
+        })""")
+        (app / "qa.eve").write_text(server, encoding="utf8")
+        proc = subprocess.Popen([exe, "qa.eve"], cwd=app)
+        try:
+            for _ in range(200):
+                if proc.poll() is not None:
+                    raise RuntimeError("Server stopped")
+                ready = app / "port.txt"
+                if ready.exists() and ready.read_text().strip().isdigit():
+                    yield "http://127.0.0.1:" + ready.read_text().strip()
+                    return
+                time.sleep(.05)
+            raise TimeoutError("Server did not become ready")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+def test_browser(engine, url):
+    from playwright.sync_api import expect
+    browser = engine.launch()
+    try:
+        page = browser.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        cards = page.locator(".kartu-catatan")
+        expect(cards).to_have_count(2)
+        field = page.get_by_role("textbox", name="Isi catatan")
+        page.keyboard.press("Tab")
+        expect(field).to_be_focused()
+        note = "Bulan 🌙 & <b>teks</b>"
+        field.fill(note)
+        field.press("Enter")
+        expect(cards).to_have_count(3)
+        expect(cards.last).to_contain_text(note)
+        expect(field).to_be_focused()
+        page.goto(url + "/api/catatan")
+        page.go_back()
+        expect(cards).to_have_count(3)
+        cards.last.get_by_role("button").press("Enter")
+        expect(cards).to_have_count(2)
+        page.reload()
+        expect(cards).to_have_count(2)
+        assert not errors, errors
+        print(engine.name, "OK")
+    finally:
+        browser.close()
+
+
+if __name__ == "__main__":
+    from playwright.sync_api import sync_playwright
+    with fixture(Path(sys.argv[1]).resolve()) as url, sync_playwright() as pw:
+        for engine in [pw.chromium, pw.firefox]:
+            test_browser(engine, url)

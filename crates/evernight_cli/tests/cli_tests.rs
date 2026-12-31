@@ -1070,3 +1070,54 @@ fn test_cli_buat_dan_build_terpadu() {
     let built_html = fs::read_to_string(base.0.join("fs_build/dist/index.html")).unwrap();
     assert!(built_html.contains("data-evernight-runtime=\"true\""));
 }
+
+#[test]
+fn produksi_deterministik_dan_memisahkan_aset_privat() {
+    let dir = TempWebDir::new("aset_privat");
+    let src = dir.0.join("publik");
+    for name in [
+        "index.html",
+        "assets/data.json",
+        "server.eve",
+        ".env.txt",
+        "privat/data.csv",
+        ".cache/test.js",
+        "credentials.json",
+    ] {
+        let path = src.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            if name == "index.html" {
+                "<main>Catatan</main>"
+            } else {
+                "{}"
+            },
+        )
+        .unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(src.join("privat/data.csv"), src.join("bocor.csv")).unwrap();
+    for out in ["satu", "dua"] {
+        assert!(Command::new(get_bin())
+            .current_dir(&dir.0)
+            .args(["build", "web", "publik", "-o", out])
+            .status()
+            .unwrap()
+            .success());
+        let dst = dir.0.join(out);
+        assert_eq!(std::fs::read_dir(&dst).unwrap().count(), 2);
+        for name in ["index.html", "assets/data.json"] {
+            assert_eq!(
+                std::fs::read(dst.join(name)).unwrap(),
+                std::fs::read(dir.0.join("satu").join(name)).unwrap()
+            );
+        }
+    }
+    assert!(!Command::new(get_bin())
+        .current_dir(&dir.0)
+        .args(["build", "web", "publik", "-o", "publik"])
+        .status()
+        .unwrap()
+        .success());
+}

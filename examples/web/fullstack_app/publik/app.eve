@@ -52,6 +52,7 @@ fungsi mulai_catatan_app() {
     variabel info_sig = dom.sinyal("Memuat catatan...")
 
     variabel input_isi = dom.buat("input", {
+        "aria-label": "Isi catatan",
         "placeholder": "Tulis catatan baru...",
         "gaya": { "bantalan": "10px", "radius_sudut": "10px", "latar": "#020617", "warna": "#F8FAFC", "garis_tepi": "1px solid #334155", "fleks": 1 },
     })
@@ -73,7 +74,16 @@ fungsi mulai_catatan_app() {
 
     variabel btn_simpan = dom.buat("button", {
         "kelas": "btn-utama",
-        "saat_klik": fungsi() {
+        "type": "submit",
+    }, "Simpan Catatan")
+
+    dom.pilih("#akar").pasang(
+    dom.buat("main", { "kelas": "kotak-utama" },
+    dom.buat("h1", "Catatan Full-Stack EvernightLanguage"),
+    dom.buat("p", {"role": "status"}, info_sig),
+    dom.buat("form", {
+        "saat_kirim": fungsi(ev) {
+            ev.cegah_bawaan()
             variabel isi = input_isi.nilai().bersih()
             jika isi == "" { kembali }
             dom.ambil_api("/api/catatan", {
@@ -81,16 +91,12 @@ fungsi mulai_catatan_app() {
                 "json": { "isi": isi },
             }).lalu(fungsi() {
                 input_isi.nilai("")
+                input_isi.fokus()
                 muat_daftar_api(catatan_sig, info_sig)
             })
         },
-    }, "Simpan Catatan")
-
-    dom.pilih("#akar").pasang(
-    dom.buat("main", { "kelas": "kotak-utama" },
-    dom.buat("h1", "Catatan Full-Stack EvernightLanguage"),
-    dom.buat("p", info_sig),
-    dom.buat("div", { "gaya": { "tampilan": "fleks", "celah": "10px" } }, input_isi, btn_simpan),
+        "gaya": { "tampilan": "fleks", "celah": "10px" },
+    }, input_isi, btn_simpan),
     wadah_list
     )
     )
