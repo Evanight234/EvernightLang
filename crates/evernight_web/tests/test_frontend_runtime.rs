@@ -1072,3 +1072,148 @@ cetak(b.teks())
     );
     assert_eq!(out, ["1", "2"]);
 }
+
+#[test]
+fn dom_siklus_seribu_lepas_efek() {
+    let js = r#"
+    const d = __ev.mod("dom"), s = d.sinyal("x"), root = d.buat("main");
+    let calls = 0, clicks = 0;
+    const read = () => { calls++; return s.ambil(); };
+    for (let i = 0; i < 1000; i++) {
+      const row = d.buat("div");
+      root.pasang(row);
+      row.saat("klik", () => clicks++);
+      d.ikat_teks(row, read);
+      d.ikat_atribut(row, "title", read);
+      if (i % 3 === 0) row.hapus();
+      else if (i % 3 === 1) root.kosongkan();
+      else row.ganti_dengan(d.buat("p"));
+      row.asli.dispatchEvent({type:"click"});
+    }
+    if (s.jumlah_pelanggan() !== 0) throw new Error("pelanggan tertahan");
+    __evOut.push(String(calls));
+    s.atur("y");
+    __evOut.push(String(calls), String(clicks));
+    const stop = d.ikat_teks(root, read);
+    stop(); stop();
+    root.hapus(); s.atur("z");
+    if (s.jumlah_pelanggan() !== 0) throw new Error("pelanggan tertahan");
+    __evOut.push(String(calls));
+    "#;
+    assert_eq!(
+        run_eve_in_mock_browser("impor \"dom\"", js),
+        ["2000", "2000", "0", "2001"]
+    );
+}
+
+#[test]
+fn dom_siklus_fetch_terbaru_dan_batal() {
+    let js = r#"
+    const d = __ev.mod("dom"), jobs = [], panel = d.buat("div");
+    __mock.fetchResponder = (url, opts) => new Promise((resolve,reject) => jobs.push({resolve,reject,opts}));
+    const opts = {pemilik:panel, kunci_terbaru:"pencarian"};
+    const request = () => d.ambil_api("/cari",opts).lalu(x=>__evOut.push(x.isi)).tangkap(e=>__evOut.push("galat"));
+    let finish;
+    const a=request();
+    jobs[0].resolve({text:()=>new Promise(res=>{finish=res;})});
+    await Promise.resolve();
+    const b=request();
+    jobs[1].resolve({text:async()=>"baru"});
+    await b.asli;
+    finish("lama");
+    await a.asli;
+    const c=request();
+    panel.hapus();
+    jobs[2].reject(new Error("stale"));
+    await c.asli;
+    const x=d.ambil_api("/lain").lalu(()=>__evOut.push("batal"));
+    x.batal(); x.batal();
+    jobs[3].resolve({text:async()=>"diabaikan"});
+    await x.asli;
+    __evOut.push(jobs.map(j=>Number(j.opts.signal.aborted)).join(""));
+    "#;
+    assert_eq!(
+        run_eve_in_mock_browser("impor \"dom\"", js),
+        ["baru", "1011"]
+    );
+}
+
+#[test]
+fn dom_siklus_router_kembali_dan_fokus() {
+    let js = r##"
+    const d=__ev.mod("dom"), input=d.buat("input");
+    d.rute({"/":()=>{}});
+    d.rute({"/":()=>{input.fokus();__evOut.push("awal");},"/dua":()=>__evOut.push("dua")});
+    d.navigasi("/dua"); globalThis.dispatchWindowEvent("hashchange");
+    globalThis.location.hash="#/"; globalThis.dispatchWindowEvent("hashchange");
+    __evOut.push(String(__mock.winListeners.get("hashchange").length),String(input.asli._focused));
+    "##;
+    assert_eq!(
+        run_eve_in_mock_browser("impor \"dom\"", js),
+        ["awal", "dua", "awal", "1", "true"]
+    );
+}
+
+#[test]
+fn dom_siklus_form_daftar_dan_komputasi() {
+    let src = r#"
+impor "dom"
+variabel nilai = dom.sinyal("")
+variabel panjang_teks = dom.hitung(fungsi(){ kembali panjang(nilai.ambil()) })
+variabel kotak = dom.buat("input", {"id":"pesan", "aria-label":"Isi pesan", "saat_input":fungsi(e){ nilai.atur(e.nilai) }})
+variabel daftar = dom.sinyal([])
+variabel panel = dom.buat("ul", {"aria-live":"polite"})
+variabel formulir = dom.buat("form", {"saat_kirim":fungsi(e){
+    e.cegah_bawaan()
+    daftar.atur([nilai.ambil()])
+    kotak.fokus()
+}}, kotak, panel)
+dom.ikat_daftar(panel,daftar,fungsi(item, i){ kembali dom.buat("li",item) })
+kotak.nilai("Halo")
+kotak.asli.dispatchEvent({"type":"input"})
+variabel evt = formulir.asli.dispatchEvent({"type":"submit"})
+cetak(evt.defaultPrevented)
+cetak(kotak.asli._focused)
+cetak(kotak.atribut("aria-label"))
+cetak(panel.atribut("aria-live"))
+cetak(panel.teks())
+cetak(panjang_teks.ambil())
+cetak(daftar.jumlah_pelanggan())
+formulir.hapus()
+panjang_teks.henti()
+cetak(daftar.jumlah_pelanggan())
+cetak(nilai.jumlah_pelanggan())
+"#;
+    assert_eq!(
+        run_eve_in_mock_browser(src, ""),
+        [
+            "benar",
+            "benar",
+            "Isi pesan",
+            "polite",
+            "Halo",
+            "4",
+            "1",
+            "0",
+            "0"
+        ]
+    );
+}
+
+#[test]
+fn dom_siklus_permintaan_independen_tanpa_abortcontroller() {
+    let js = r#"
+    const d=__ev.mod("dom");
+    globalThis.AbortController=undefined;
+    __mock.fetchResponder=(url)=>Promise.resolve({text:async()=>url});
+    const request=(url,owner)=> d.ambil_api(url,{pemilik:owner,kunci_terbaru:"tampilan"}).lalu(r=>__evOut.push(r.isi));
+    const a=d.buat("div"), b=d.buat("div");
+    const old=request("lama",a), other=request("lain",b), current=request("baru",a);
+    await Promise.all([old.asli,other.asli,current.asli]);
+    __evOut.sort();
+    "#;
+    assert_eq!(
+        run_eve_in_mock_browser("impor \"dom\"", js),
+        ["baru", "lain"]
+    );
+}

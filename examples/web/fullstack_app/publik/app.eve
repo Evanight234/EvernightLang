@@ -36,7 +36,7 @@ fungsi pasang_gaya_catatan() {
 }
 
 fungsi muat_daftar_api(catatan_sig, info_sig) {
-    dom.ambil_api("/api/catatan").lalu(fungsi(res) {
+    dom.ambil_api("/api/catatan", {"pemilik": dom.pilih("#akar"), "kunci_terbaru": "catatan"}).lalu(fungsi(res) {
         jika res.ok {
             catatan_sig.atur(res.json().data)
             info_sig.atur("Sinkron dengan server Rust Evernight")

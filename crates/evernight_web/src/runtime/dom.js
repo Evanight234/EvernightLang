@@ -66,10 +66,21 @@
   }
 
   const nodeEffects = new WeakMap();
+  // Pemilik melepaskan efek dan permintaan. Disposer manual juga
+  // menghapus dirinya agar elemen berumur panjang tidak menumpuk referensi.
+  function own(node, stop) {
+    if (!nodeEffects.has(node)) nodeEffects.set(node, new Set());
+    const stops = nodeEffects.get(node);
+    function dispose() {
+      if (stops.delete(dispose)) stop();
+      return null;
+    }
+    stops.add(dispose);
+    return dispose;
+  }
+
   function bindEffect(node, fn) {
-    const stop = createEffect(fn);
-    if (!nodeEffects.has(node)) nodeEffects.set(node, []);
-    nodeEffects.get(node).push(stop);
+    return own(node, createEffect(fn));
   }
 
   function releaseChildren(node) {
@@ -81,6 +92,13 @@
     if (stops) {
       nodeEffects.delete(node);
       for (const stop of stops) stop();
+    }
+    const listeners = listenerStore.get(node);
+    if (listeners) {
+      listenerStore.delete(node);
+      if (typeof node.removeEventListener === "function") {
+        for (const item of listeners) node.removeEventListener(item.domEv, item.bound);
+      }
     }
     releaseChildren(node);
   }
@@ -266,6 +284,7 @@
         const n = unwrapNode(baru);
         if (n && raw.parentNode && typeof raw.parentNode.replaceChild === "function") {
           raw.parentNode.replaceChild(n, raw);
+          if (n !== raw) releaseTree(raw);
         }
         return w;
       },
@@ -380,6 +399,7 @@
         if (typeof fn !== "function") throw ev.err("TYPE", "sinyal.ubah membutuhkan fungsi", 0);
         return sig.atur(fn(value));
       },
+      jumlah_pelanggan: function () { return subs.size; },
       langganan: function (fn) {
         if (typeof fn !== "function") throw ev.err("TYPE", "sinyal.langganan membutuhkan fungsi", 0);
         subs.add(fn);
@@ -425,7 +445,12 @@
     run.__evIsEffect = true;
     run.__evComputed = !!isComputed;
 
-    run();
+    try {
+      run();
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
     return function () {
       disposed = true;
       cleanup();
@@ -436,7 +461,7 @@
   function createComputed(fn) {
     if (typeof fn !== "function") throw ev.err("TYPE", "dom.hitung membutuhkan fungsi", 0);
     const out = createSignal(null);
-    createEffect(function () {
+    out.henti = createEffect(function () {
       out.atur(fn());
     }, true);
     return out;
@@ -494,6 +519,7 @@
   }
 
   // ---- HTTP Client wrapper (`fetch`) ----
+  const latestRequests = new WeakMap();
   function makeFetchHandle(url, opsi, saatOk, saatErr) {
     if (typeof g.fetch !== "function") {
       throw ev.err("RUNTIME", "API fetch() browser tidak tersedia", 0);
@@ -518,8 +544,37 @@
     let okCb = typeof saatOk === "function" ? saatOk : null;
     let errCb = typeof saatErr === "function" ? saatErr : null;
 
-    const promise = g.fetch(String(url), fetchOpts).then(function (resp) {
+    const owner = o.pemilik ? o.pemilik.asli || o.pemilik : null;
+    if (owner && !owner.nodeType) throw ev.err("TYPE", "pemilik harus elemen DOM", 0);
+    const scope = owner || g;
+    const key = o.kunci_terbaru == null ? null : String(o.kunci_terbaru);
+    let requests;
+    let cancelled = false, settled = false;
+    const controller = typeof g.AbortController === "function" ? new g.AbortController() : null;
+    if (controller) fetchOpts.signal = controller.signal;
+    function cancel() {
+      if (!settled && !cancelled) {
+        cancelled = true;
+        if (requests && requests.get(key) === stop) requests.delete(key);
+        okCb = errCb = null;
+        if (controller) controller.abort();
+      }
+      return null;
+    }
+
+    const pending = g.fetch(String(url), fetchOpts);
+    const stop = owner ? own(owner, cancel) : cancel;
+    if (key !== null) {
+      if (!latestRequests.has(scope)) latestRequests.set(scope, new Map());
+      requests = latestRequests.get(scope);
+      const previous = requests.get(key);
+      if (previous) previous();
+      requests.set(key, stop);
+    }
+    const promise = pending.then(function (resp) {
+      if (cancelled) return null;
       return resp.text().then(function (txt) {
+        if (cancelled) return null;
         const resObj = {
           [HOST]: true,
           status: resp.status,
@@ -533,14 +588,21 @@
         return resObj;
       });
     }).catch(function (err) {
+      if (cancelled) return null;
       const msg = ev.catchMsg(err);
       if (errCb) errCb(msg);
       return null;
+    }).finally(function () {
+      settled = true;
+      if (requests && requests.get(key) === stop) requests.delete(key);
+      okCb = errCb = null;
+      stop();
     });
 
     const handle = {
       [HOST]: true,
       asli: promise,
+      batal: stop,
       lalu: function (fn) {
         if (typeof fn === "function") {
           const prev = okCb;
@@ -561,6 +623,13 @@
 
   // ---- SPA Router ----
   let routerState = null;
+  let routerListening = false;
+  function syncRoute() {
+    const path = currentHashOrPath();
+    if (!routerState || path === routerState.currentPath) return;
+    routerState.currentPath = path;
+    evalRouter(routerState.peta, path);
+  }
 
   function matchRoutePattern(pattern, path) {
     if (pattern === "*") return {};
@@ -646,14 +715,14 @@
     efek: createEffect,
     ikat_teks: function (el, sumber) {
       const target = wrapEl(el && el.asli ? el.asli : el);
-      return createEffect(function () {
+      return bindEffect(target.asli, function () {
         const val = typeof sumber === "function" ? sumber() : sumber.ambil();
         target.teks(val);
       });
     },
     ikat_atribut: function (el, nama, sumber) {
       const target = wrapEl(el && el.asli ? el.asli : el);
-      return createEffect(function () {
+      return bindEffect(target.asli, function () {
         const val = typeof sumber === "function" ? sumber() : sumber.ambil();
         target.atribut(nama, val);
       });
@@ -661,7 +730,7 @@
     ikat_daftar: function (wadah, sumberDaftar, renderFn) {
       const target = wrapEl(wadah && wadah.asli ? wadah.asli : wadah);
       if (typeof renderFn !== "function") throw ev.err("TYPE", "dom.ikat_daftar butuh fungsi render", 0);
-      return createEffect(function () {
+      return bindEffect(target.asli, function () {
         const list = sumberDaftar && sumberDaftar.__evIsSignal
           ? sumberDaftar.ambil()
           : (typeof sumberDaftar === "function" ? sumberDaftar() : sumberDaftar);
@@ -677,7 +746,7 @@
     tampilkan_jika: function (wadah, kondisi, buatFn) {
       const target = wrapEl(wadah && wadah.asli ? wadah.asli : wadah);
       if (typeof buatFn !== "function") throw ev.err("TYPE", "dom.tampilkan_jika butuh fungsi render", 0);
-      return createEffect(function () {
+      return bindEffect(target.asli, function () {
         const v = kondisi && kondisi.__evIsSignal ? kondisi.ambil() : (typeof kondisi === "function" ? kondisi() : kondisi);
         target.kosongkan();
         if (ev.truthy(v)) {
@@ -724,13 +793,9 @@
       const o = opsi && typeof opsi === "object" ? opsi : {};
       const initPath = o.jalur_awal ? String(o.jalur_awal) : currentHashOrPath();
       routerState = { peta: petaRute, currentPath: initPath };
-      if (typeof g.addEventListener === "function") {
-        g.addEventListener("hashchange", function () {
-          if (routerState) {
-            routerState.currentPath = currentHashOrPath();
-            evalRouter(routerState.peta, routerState.currentPath);
-          }
-        });
+      if (!routerListening && typeof g.addEventListener === "function") {
+        g.addEventListener("hashchange", syncRoute);
+        routerListening = true;
       }
       evalRouter(petaRute, initPath);
       return domMod;
