@@ -15,3 +15,6 @@ evernight_vm = { path = "../evernight_vm" }
 evernight_fmt = { path = "../evernight_fmt" }
 evernight_lint = { path = "../evernight_lint" }
 evernight_web = { path = "../evernight_web" }
+
+[features]
+sqlite = ["evernight_vm/sqlite"]

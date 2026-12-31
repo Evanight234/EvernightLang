@@ -4189,6 +4189,11 @@ impl Vm {
 
         line: usize,
     ) -> Result<(), EvernightError> {
+        #[cfg(feature = "sqlite")]
+        if module == "sqlite" {
+            self.stack.push(crate::sqlite::module());
+            return Ok(());
+        }
         if module == "json" {
             let exports = crate::json_mod::buat_modul_json();
             self.stack.push(exports);

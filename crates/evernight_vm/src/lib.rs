@@ -4,6 +4,8 @@ pub mod compiler;
 mod cycles;
 pub mod json_mod;
 pub mod matra;
+#[cfg(feature = "sqlite")]
+mod sqlite;
 pub mod value;
 pub mod vm;
 pub mod web;

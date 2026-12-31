@@ -4,10 +4,46 @@
 # Jalankan full-stack server: evernight run examples/web/fullstack_app/server.eve
 
 impor "web"
+impor "json"
+impor utilitas
+
+tetap persisten = "--sqlite" dalam argumen()
+tetap lokasi = "catatan.sqlite3"
+
+fungsi simpan(state, baru) {
+    jika persisten {
+        impor "sqlite" sebagai db
+        coba {
+            db.transaksi(lokasi, "lokal", [["catatan", json.tulis(baru)]])
+        } tangkap (err) {
+            kembali salah
+        }
+    }
+    state.items = baru.items
+    state.seq = baru.seq
+    kembali benar
+}
+
+fungsi tolak_asal(req) {
+    jika persisten == salah { kembali salah }
+    variabel asal = req.ambil_kepala("origin", "")
+    kembali asal != "" dan asal != "http://127.0.0.1:8080" dan asal != "http://localhost:8080"
+}
 
 tetap status_dibuat = angka("201")
 tetap status_buruk = angka("400")
 tetap status_hilang = angka("404")
+
+fungsi baca_isi(req) {
+    coba {
+        variabel objek = req.json()
+        jika adalah_kamus(objek) {
+            variabel isi = objek.dapatkan("isi", kosong)
+            jika adalah_teks(isi) dan panjang(isi) <= 1000 dan isi.bersih() != "" { kembali isi }
+        }
+    } tangkap (err) { kembali kosong }
+    kembali kosong
+}
 
 fungsi daftarkan_api_catatan(api, state) {
     api.dapatkan("/catatan", fungsi() {
@@ -15,28 +51,46 @@ fungsi daftarkan_api_catatan(api, state) {
     })
 
     api.kirim("/catatan", fungsi(req, res) {
-        variabel muatan = kosong
-        coba {
-            muatan = req.json()
-        } tangkap (err) {
-            kembali res.status(status_buruk).json({ "galat": f"JSON tidak valid: {err}" })
+        jika tolak_asal(req) { kembali res.status(403).json({"galat":"Asal ditolak"}) }
+        variabel isi = baca_isi(req)
+        jika isi == kosong { kembali res.status(status_buruk).json({"galat":"Isi tidak valid"}) }
+        variabel item = {"id": state.seq + 1, "isi": isi}
+        variabel baru = [c untuk c dalam state.items]
+        baru.tambah(item)
+        jika simpan(state, {"seq": item.id, "items": baru}) == salah {
+            kembali res.status(503).json({"galat":"Penyimpanan gagal"})
         }
-        variabel isi = muatan?.dapatkan("isi", "") ?? ""
-        jika isi == "" {
-            kembali res.status(status_buruk).json({ "galat": "Kolom 'isi' wajib diisi" })
-        }
-        state.seq = state.seq + 1
-        variabel item = { "id": state.seq, "isi": isi }
-        state.items.tambah(item)
         kembali res.status(status_dibuat).json(item)
     })
 
+    api.put("/catatan/:id", fungsi(req, res) {
+        jika tolak_asal(req) { kembali res.status(403).json({"galat":"Asal ditolak"}) }
+        variabel isi = baca_isi(req)
+        jika isi == kosong { kembali res.status(status_buruk).json({"galat":"Isi tidak valid"}) }
+        variabel baru = []
+        variabel hasil = kosong
+        untuk c dalam state.items {
+            jika teks(c.id) == req.param.id {
+                hasil = {"id":c.id, "isi":isi}
+                baru.tambah(hasil)
+            } lainnya { baru.tambah(c) }
+        }
+        jika hasil == kosong { kembali res.status(status_hilang).json({"galat":"Tidak ditemukan"}) }
+        jika simpan(state, {"seq": state.seq, "items": baru}) == salah {
+            kembali res.status(503).json({"galat":"Penyimpanan gagal"})
+        }
+        kembali hasil
+    })
+
     api.hapus("/catatan/:id", fungsi(req, res) {
+        jika tolak_asal(req) { kembali res.status(403).json({"galat":"Asal ditolak"}) }
         variabel target = req.param.id
-        variabel awal = panjang(state.items)
-        state.items = [c untuk c dalam state.items jika teks(c.id) != target]
-        jika panjang(state.items) == awal {
-            kembali res.status(status_hilang).json({ "galat": f"Catatan #{target} tidak ditemukan" })
+        variabel baru = [c untuk c dalam state.items jika teks(c.id) != target]
+        jika panjang(baru) == panjang(state.items) {
+            kembali res.status(status_hilang).json({"galat":"Tidak ditemukan"})
+        }
+        jika simpan(state, {"seq": state.seq, "items": baru}) == salah {
+            kembali res.status(503).json({"galat":"Penyimpanan gagal"})
         }
         kembali { "dihapus": target }
     })
@@ -52,7 +106,11 @@ fungsi buat_app_fullstack() {
         ],
     }
 
-    app.gunakan(web.cors())
+    jika persisten {
+        impor "sqlite" sebagai db
+        variabel data = db.daftar(lokasi, "lokal")
+        jika data.dapatkan("catatan", kosong) != kosong { state = json.urai(data.catatan) }
+    } lainnya { app.gunakan(web.cors()) }
     variabel api = app.grup("/api")
     daftarkan_api_catatan(api, state)
 

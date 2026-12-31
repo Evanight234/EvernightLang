@@ -11,7 +11,7 @@ import time
 
 
 @contextmanager
-def fixture(exe, load=False):
+def fixture(exe, load=False, database=None):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         app = root / "app"
@@ -38,7 +38,13 @@ def fixture(exe, load=False):
             route = 'app.dapatkan("/qa", fungsi() { kembali { "data": "' + "x" * 1013 + '" } })'
             server = server.replace('app.jalankan(0,', route + chr(10) + 'app.jalankan(0,')
         (app / "qa.eve").write_text(server, encoding="utf8")
-        proc = subprocess.Popen([exe, "qa.eve"], cwd=app)
+        command = [exe, "qa.eve"]
+        db = app / "catatan.sqlite3"
+        if database is not None:
+            if database.exists():
+                shutil.copyfile(database, db)
+            command.extend(["--", "--sqlite"])
+        proc = subprocess.Popen(command, cwd=app)
         try:
             for _ in range(200):
                 if proc.poll() is not None:
@@ -52,6 +58,8 @@ def fixture(exe, load=False):
         finally:
             proc.terminate()
             proc.wait(timeout=10)
+            if database is not None and db.exists():
+                shutil.copyfile(db, database)
 
 
 def test_browser(engine, url):
@@ -67,6 +75,10 @@ def test_browser(engine, url):
         field = page.get_by_role("textbox", name="Isi catatan")
         page.keyboard.press("Tab")
         expect(field).to_be_focused()
+        field.fill("x" * 1001)
+        field.press("Enter")
+        expect(page.get_by_role("status")).to_contain_text("belum tersimpan")
+        expect(field).to_have_value("x" * 1001)
         note = "Bulan 🌙 & <b>teks</b>"
         field.fill(note)
         field.press("Enter")

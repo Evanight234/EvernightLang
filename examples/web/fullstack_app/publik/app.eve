@@ -64,7 +64,11 @@ fungsi mulai_catatan_app() {
         dom.buat("button", {
             "kelas": "btn-utama",
             "saat_klik": fungsi() {
-                dom.ambil_api(f"/api/catatan/{item.id}", { "metode": "DELETE" }).lalu(fungsi() {
+                dom.ambil_api(f"/api/catatan/{item.id}", { "metode": "DELETE" }).lalu(fungsi(res) {
+                    jika res.ok == salah {
+                        info_sig.atur("Catatan tidak dapat dihapus.")
+                        kembali
+                    }
                     muat_daftar_api(catatan_sig, info_sig)
                 })
             },
@@ -89,10 +93,16 @@ fungsi mulai_catatan_app() {
             dom.ambil_api("/api/catatan", {
                 "metode": "POST",
                 "json": { "isi": isi },
-            }).lalu(fungsi() {
-                input_isi.nilai("")
+            }).lalu(fungsi(res) {
+                jika res.ok == salah {
+                    info_sig.atur("Catatan belum tersimpan. Periksa panjang teks atau ruang penyimpanan.")
+                    kembali
+                }
+                jika input_isi.nilai().bersih() == isi { input_isi.nilai("") }
                 input_isi.fokus()
                 muat_daftar_api(catatan_sig, info_sig)
+            }).tangkap (fungsi(err) {
+                info_sig.atur("Koneksi terputus. Periksa daftar sebelum mencoba lagi.")
             })
         },
         "gaya": { "tampilan": "fleks", "celah": "10px" },

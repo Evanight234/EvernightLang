@@ -2537,6 +2537,20 @@ impl Vm {
                 Ok(())
             }
 
+            #[cfg(feature = "sqlite")]
+            crate::sqlite::LIST | crate::sqlite::WRITE => {
+                let Some(Value::Teks(file)) = args.first() else {
+                    return self.raise(rchunk, "TYPE", "Path SQLite harus teks", line);
+                };
+                let path = self.resolve_sandbox(file)?;
+                match crate::sqlite::run(id, path, &args) {
+                    Ok(value) => {
+                        self.stack.push(value);
+                        Ok(())
+                    }
+                    Err(msg) => self.raise(rchunk, "SQLITE", msg, line),
+                }
+            }
             crate::json_mod::JSON_FN_URAI => {
                 let s = match args.first() {
                     Some(Value::Teks(t)) => t.as_str(),

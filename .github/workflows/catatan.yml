@@ -17,3 +17,14 @@ jobs:
           docker run --rm --init --shm-size=1g -v "$PWD:/project:ro" -w /project \
             mcr.microsoft.com/playwright/python:v1.51.0-noble \
             bash -ec 'python3 -m pip install playwright==1.51.0 && python3 -B tools/qa/catatan.py target/debug/evernight'
+      - run: python3 -B tools/qa/matra_march.py target/debug/evernight
+  sqlite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - run: cargo build --locked --bin evernight --features sqlite
+      - run: python3 -B tools/qa/sqlite_catatan.py target/debug/evernight
