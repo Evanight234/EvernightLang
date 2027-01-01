@@ -59,8 +59,34 @@ fungsi mulai_catatan_app() {
 
     variabel wadah_list = dom.buat("div", { "gaya": { "tampilan": "fleks", "arah_fleks": "kolom", "celah": "10px" } })
     dom.ikat_daftar(wadah_list, catatan_sig, fungsi(item) {
+        variabel pesan = dom.sinyal("")
+        variabel hasil = dom.buat("span", {"role": "note"}, pesan)
         kembali dom.buat("div", { "kelas": "kartu-catatan" },
         dom.buat("span", f"#{item.id}: {item.isi}"),
+        hasil,
+        dom.buat("button", {
+            "kelas": "btn-utama",
+            "saat_klik": fungsi() {
+                variabel aksi = 0
+                variabel referensi = 0
+                untuk kata dalam item.isi.kecil().pecah(" ") {
+                    jika kata dalam ["kirim", "buat", "bayar", "selesaikan"] dan aksi < 2 { aksi += 1 }
+                    jika kata dalam ["ide", "referensi", "artikel", "bahan"] dan referensi < 2 { referensi += 1 }
+                }
+                pesan.atur("Memeriksa...")
+                dom.ambil_api(f"http://127.0.0.1:8081/prediksi/{aksi}/{referensi}", {
+                    "pemilik": hasil,
+                    "kunci_terbaru": "saran",
+                }).lalu(fungsi(res) {
+                    jika res.ok {
+                        variabel m = res.json()
+                        pesan.atur(f"{m.label} · {m.versi} · aksi {aksi}, referensi {referensi}")
+                    } lainnya { pesan.atur("Saran tidak tersedia") }
+                }).tangkap (fungsi(err) {
+                    pesan.atur("Saran tidak tersedia")
+                })
+            },
+        }, "Saran lokal"),
         dom.buat("button", {
             "kelas": "btn-utama",
             "saat_klik": fungsi() {

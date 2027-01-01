@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 from pathlib import Path
 import gzip
+import json
+import urllib.request
 import hashlib
 import shutil
 import subprocess
@@ -64,7 +66,42 @@ def fixture(exe, load=False, database=None):
                 shutil.copyfile(db, database)
 
 
-def test_browser(engine, url):
+@contextmanager
+def inference(exe, url):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = Path("examples/web/fullstack_app")
+        shutil.copyfile(src / "latih.eve", root / "latih.eve")
+        script = (src / "inferensi.eve").read_text(encoding="utf8")
+        script = script.replace("http://127.0.0.1:8080", url)
+        script = script.replace('app.jalankan(8081, "127.0.0.1")', """
+    app.jalankan(0, "127.0.0.1", {
+        "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
+    })""")
+        (root / "inferensi.eve").write_text(script, encoding="utf8")
+        subprocess.run([exe, "latih.eve"], cwd=root, check=True, timeout=10)
+        cli = json.loads(subprocess.check_output([exe, "inferensi.eve", "--", "--uji"], cwd=root, timeout=10))
+        assert cli == {"versi":"catatan-knn-1","label":"Tugas","aksi":1,"referensi":0}
+        proc = subprocess.Popen([exe, "inferensi.eve"], cwd=root, stdout=subprocess.DEVNULL)
+        try:
+            for _ in range(200):
+                if proc.poll() is not None:
+                    raise RuntimeError("Inference stopped early")
+                ready = root / "port.txt"
+                if ready.exists() and ready.read_text().strip().isdigit():
+                    base = "http://127.0.0.1:" + ready.read_text().strip()
+                    with urllib.request.urlopen(base + "/prediksi/1/0", timeout=5) as r:
+                        assert json.load(r) == cli
+                    yield base
+                    return
+                time.sleep(.05)
+            raise TimeoutError("Inference startup")
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+def test_browser(engine, url, exe):
     from playwright.sync_api import expect
     browser = engine.launch()
     try:
@@ -81,7 +118,7 @@ def test_browser(engine, url):
         field.press("Enter")
         expect(page.get_by_role("status")).to_contain_text("belum tersimpan")
         expect(field).to_have_value("x" * 1001)
-        note = "Bulan 🌙 & <b>teks</b>"
+        note = "Kirim Bulan 🌙 & <b>teks</b>"
         field.fill(note)
         field.press("Enter")
         expect(cards).to_have_count(3)
@@ -92,7 +129,15 @@ def test_browser(engine, url):
             page.go_back(wait_until="domcontentloaded")
             expect(cards).to_have_count(3)
             expect(cards.last).to_contain_text(note)
-        cards.last.get_by_role("button").press("Enter")
+        with inference(exe, url) as endpoint:
+            page.route("http://127.0.0.1:8081/prediksi/**",
+                       lambda route: route.continue_(url=route.request.url.replace("http://127.0.0.1:8081", endpoint)))
+            suggest = cards.last.get_by_role("button", name="Saran lokal")
+            suggest.press("Enter")
+            expect(cards.last).to_contain_text("Tugas · catatan-knn-1")
+        suggest.press("Enter")
+        expect(cards.last).to_contain_text("Saran tidak tersedia")
+        cards.last.get_by_role("button", name="Hapus").press("Enter")
         expect(cards).to_have_count(2)
         page.reload()
         expect(cards).to_have_count(2)
@@ -106,4 +151,4 @@ if __name__ == "__main__":
     from playwright.sync_api import sync_playwright
     with fixture(Path(sys.argv[1]).resolve()) as url, sync_playwright() as pw:
         for engine in [pw.chromium, pw.firefox]:
-            test_browser(engine, url)
+            test_browser(engine, url, Path(sys.argv[1]).resolve())

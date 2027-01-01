@@ -1,0 +1,16 @@
+# Bundel KNN menyimpan seluruh contoh numerik, bukan isi catatan.
+impor "json"
+impor "matra" sebagai mt
+
+variabel X = [[0, 0], [0, 1], [0, 2], [1, 0], [2, 0], [1, 1], [2, 1], [2, 2]]
+variabel y = [0, 0, 0, 1, 1, 1, 1, 1]
+variabel model = mt.model.KNNKlasifikasi(1)
+model.latih(mt.larik(X), y)
+pastikan (model.prediksi(mt.larik([[1, 0]]))[0] == 1)
+json.tulis_file("prioritas.json", {
+    "versi": "catatan-knn-1",
+    "fitur": ["aksi", "referensi"],
+    "k": 1,
+    "X": X,
+    "y": y,
+})

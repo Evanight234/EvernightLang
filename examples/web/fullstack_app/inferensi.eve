@@ -1,0 +1,38 @@
+# Jalankan terpisah dari server catatan.
+impor "web"
+impor "json"
+impor "matra" sebagai mt
+impor utilitas
+
+variabel data = json.baca_file("prioritas.json")
+pastikan (data.versi == "catatan-knn-1" dan data.k == 1)
+pastikan (data.fitur[0] == "aksi" dan data.fitur[1] == "referensi")
+pastikan (panjang(data.X) == panjang(data.y) dan panjang(data.y) > 0)
+untuk baris dalam data.X {
+    pastikan (panjang(baris) == 2 dan baris[0] dalam [0, 1, 2] dan baris[1] dalam [0, 1, 2])
+}
+untuk kelas dalam data.y { pastikan (kelas dalam [0, 1]) }
+variabel model = mt.model.KNNKlasifikasi(data.k)
+model.latih(mt.larik(data.X), data.y)
+
+fungsi prediksi(a, b) {
+    variabel hasil = model.prediksi(mt.larik([[a, b]]))[0]
+    variabel label = "Referensi"
+    jika hasil == 1 { label = "Tugas" }
+    kembali {"label": label, "versi": data.versi, "aksi": a, "referensi": b}
+}
+
+jika "--uji" dalam argumen() {
+    cetak(json.tulis(prediksi(1, 0)))
+} lainnya {
+    variabel app = web.aplikasi()
+    app.gunakan(web.cors({"asal": "http://127.0.0.1:8080"}))
+    app.get("/status", fungsi() { kembali {"versi": data.versi} })
+    app.get("/prediksi/:a/:b", fungsi(req, res) {
+        jika req.param.a dalam ["0", "1", "2"] dan req.param.b dalam ["0", "1", "2"] {
+            kembali prediksi(angka(req.param.a), angka(req.param.b))
+        }
+        kembali res.status(400).json({"galat": "Fitur harus 0, 1, atau 2"})
+    })
+    app.jalankan(8081, "127.0.0.1")
+}
