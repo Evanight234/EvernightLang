@@ -68,6 +68,17 @@ impl Rencana {
     }
 
     /// Folder `bin` hasil pemasangan.
+    pub fn validasi_tujuan(&self) -> Result<(), String> {
+        let p=&self.tujuan;
+        if !p.is_absolute() || p.file_name().is_none() || p.components().any(|c| c==std::path::Component::ParentDir) {
+            return Err("Pilih subfolder dengan jalur absolut tanpa '..'.".into());
+        }
+        if p.ancestors().any(|a| a.is_file()) {
+            return Err("Tujuan melewati berkas, bukan folder.".into());
+        }
+        Ok(())
+    }
+
     pub fn bin(&self) -> PathBuf {
         self.tujuan.join("bin")
     }
@@ -139,6 +150,7 @@ pub fn jalankan(
     payload: &Payload,
     lapor: &mut dyn FnMut(Pesan),
 ) -> Result<(), String> {
+    rencana.validasi_tujuan()?;
     let total = 8.0f32;
     let mut n = 0.0f32;
     // Helper: majukan langkah lalu lapor. Ditulis sebagai fungsi bebas agar

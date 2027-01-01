@@ -27,7 +27,7 @@ Write-Host "== Bangun Installer EvernightLanguage v$Versi ==" -ForegroundColor C
 if (-not $LewatiCompiler) {
     Write-Host "`n[1/4] Membangun compiler (release)..." -ForegroundColor Yellow
     Push-Location $akar
-    cargo build --release -p evernight_cli
+    cargo build --release --locked -p evernight_cli --features sqlite,server-poll,https
     Pop-Location
     if ($LASTEXITCODE -ne 0) { throw "Build compiler gagal" }
 }
@@ -98,7 +98,7 @@ foreach ($d in $kandidatDlltool) {
 }
 
 Push-Location $inst
-cargo build --release
+cargo build --release --locked
 Pop-Location
 if ($LASTEXITCODE -ne 0) { throw "Build installer gagal" }
 

@@ -33,3 +33,9 @@ jobs:
         env:
           EVE_RUNNER_TYPE: ${{ runner.environment }}
         run: python -B tools/qa/windows_install.py
+      - name: Exercise wizard with egui pointer events and real Windows installer workers
+        env:
+          EVE_RUNNER_TYPE: ${{ runner.environment }}
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: cargo test --locked --release --manifest-path installer/Cargo.toml -- --include-ignored --test-threads=1

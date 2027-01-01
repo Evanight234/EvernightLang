@@ -145,6 +145,7 @@ pub struct KonteksHalaman<'a> {
     pub rencana: &'a mut Rencana,
     pub setuju_lisensi: &'a mut bool,
     pub progres: &'a AnimasiProgress,
+    pub selesai_ok: bool,
     pub status_teks: &'a str,
     pub log: &'a [String],
     /// True bila wizard sedang dalam mode pencopotan.
@@ -160,8 +161,28 @@ pub fn gambar(
     riak: &mut [AnimasiRiak],
     dt: f32,
 ) -> Aksi {
-    let mut aksi = Aksi::Tidak;
+    let mut aksi =
+    // Sisakan ruang tetap agar tombol navigasi tidak ikut tergulir.
+    egui::ScrollArea::vertical()
+        .id_salt(format!("isi-{halaman:?}"))
+        .max_height((ui.available_height()-70.0).max(1.0))
+        .auto_shrink([false,false])
+        .show(ui, |ui| {
+            isi(ui, halaman, konteks, hover, riak)
+        }).inner;
+    navigasi(ui, halaman, konteks, hover, riak, &mut aksi);
+    let _ = dt;
+    aksi
+}
 
+fn isi(
+    ui: &mut egui::Ui,
+    halaman: Halaman,
+    konteks: &mut KonteksHalaman<'_>,
+    hover: &mut [AnimasiHover],
+    riak: &mut [AnimasiRiak],
+) -> Aksi {
+    let mut aksi = Aksi::Tidak;
     match halaman {
         Halaman::SelamatDatang => {
             judul(ui, "Selamat Datang di EvernightLanguage");
@@ -453,7 +474,10 @@ pub fn gambar(
         }
 
         Halaman::Selesai => {
-            if konteks.mencopot {
+            if !konteks.selesai_ok {
+                judul(ui, if konteks.mencopot {"Pencopotan Gagal"} else {"Pemasangan Gagal"});
+                sub(ui, konteks.status_teks);
+            } else if konteks.mencopot {
                 judul(ui, "Pencopotan Selesai");
                 sub(ui, "EvernightLanguage telah dicopot dari komputer ini.");
                 ui.add_space(14.0);
@@ -539,6 +563,17 @@ pub fn gambar(
         }
     }
 
+    aksi
+}
+
+fn navigasi(
+    ui: &mut egui::Ui,
+    halaman: Halaman,
+    konteks: &mut KonteksHalaman<'_>,
+    hover: &mut [AnimasiHover],
+    riak: &mut [AnimasiRiak],
+    aksi: &mut Aksi,
+) {
     // --- Bilah navigasi bawah ---
     ui.add_space(4.0);
     ui.separator();
@@ -554,7 +589,8 @@ pub fn gambar(
             let bisa_mundur = halaman.sebelumnya().is_some();
             let bisa_lanjut = match halaman {
                 Halaman::Lisensi => *konteks.setuju_lisensi,
-                Halaman::SelamatDatang | Halaman::Tujuan | Halaman::SiapPasang => true,
+                Halaman::Tujuan => konteks.rencana.validasi_tujuan().is_ok(),
+                Halaman::SelamatDatang | Halaman::SiapPasang => true,
                 Halaman::Memasang | Halaman::Selesai => false,
             };
 
@@ -566,7 +602,7 @@ pub fn gambar(
                     &mut hover[3],
                     &mut riak[3],
                 ) {
-                    aksi = Aksi::MulaiPasang;
+                    *aksi = Aksi::MulaiPasang;
                 }
             } else if halaman == Halaman::Selesai {
                 if komponen::tombol(
@@ -575,18 +611,18 @@ pub fn gambar(
                     &mut hover[3],
                     &mut riak[3],
                 ) {
-                    aksi = Aksi::Keluar;
+                    *aksi = Aksi::Keluar;
                 }
             } else if halaman != Halaman::Memasang
                 && komponen::tombol(
                     ui,
-                    Tombol::utama("Lanjut").lebar(100.0),
+                    Tombol::utama("Lanjut").lebar(100.0).aktif(bisa_lanjut),
                     &mut hover[3],
                     &mut riak[3],
                 )
                 && bisa_lanjut
             {
-                aksi = Aksi::Lanjut;
+                *aksi = Aksi::Lanjut;
             }
 
             if halaman != Halaman::Memasang
@@ -599,13 +635,11 @@ pub fn gambar(
                     &mut riak[4],
                 )
             {
-                aksi = Aksi::Mundur;
+                *aksi = Aksi::Mundur;
             }
         });
     });
 
-    let _ = dt;
-    aksi
 }
 
 fn judul(ui: &mut egui::Ui, teks: &str) {
@@ -702,6 +736,8 @@ fn pemilih_folder(ui: &mut egui::Ui, konteks: &mut KonteksHalaman<'_>) {
     let path = &konteks.rencana.tujuan;
     let (teks_bantu, warna) = if path.as_os_str().is_empty() {
         ("Folder tujuan belum dipilih.".to_string(), tema::BAHAYA)
+    } else if let Err(e)=konteks.rencana.validasi_tujuan() {
+        (e,tema::BAHAYA)
     } else if path.exists() {
         (
             "Folder sudah ada \u{2014} installer akan menimpa berkas di dalamnya.".to_string(),

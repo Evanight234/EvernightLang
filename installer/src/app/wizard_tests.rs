@@ -1,0 +1,137 @@
+use super::*;
+use eframe::App;
+use std::time::Duration;
+struct Wizard {
+    app: Apl,
+    ctx: egui::Context,
+    size: egui::Vec2,
+}
+impl Wizard {
+    fn new(mode: Mode) -> Self {
+        let ctx = egui::Context::default();
+        tema::pasang_font(&ctx);
+        tema::pasang_gaya(&ctx);
+        Self {
+            app: Apl::baru(mode),
+            ctx,
+            size: egui::vec2(tema::LEBAR_MIN_WINDOW, tema::TINGGI_MIN_WINDOW),
+        }
+    }
+    fn draw(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let mut frame = eframe::Frame::_new_kittest();
+        self.app.logic(&self.ctx, &mut frame);
+        let mut out = self.ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                events,
+                ..Default::default()
+            },
+            |ui| self.app.ui(ui, &mut frame),
+        );
+        out.textures_delta.clear();
+        out
+    }
+    fn find(&mut self, label: &str) -> egui::Pos2 {
+        self.draw(vec![]);
+        std::thread::sleep(Duration::from_millis(400));
+        self.draw(vec![]);
+        let out = self.draw(vec![]);
+        for s in out.shapes.iter().rev() {
+            if let egui::Shape::Text(t) = &s.shape {
+                if t.galley.text() == label
+                    || (label == "Saya menyetujui" && t.galley.text().starts_with(label))
+                {
+                    let pos = t.pos + t.galley.size() * 0.5;
+                    assert!(s.clip_rect.contains(pos), "terpotong: {label}");
+                    return pos;
+                }
+            }
+        }
+        panic!("Tidak ditemukan: {label} {:?}", self.app.halaman)
+    }
+    fn click(&mut self, label: &str) {
+        let pos = self.find(label);
+        self.draw(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.draw(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            }]);
+        }
+    }
+    fn prepare(&mut self) {
+        self.click("Lanjut");
+        self.click("Lanjut");
+        assert_eq!(self.app.halaman, Halaman::Lisensi);
+        self.click("Saya menyetujui");
+        assert!(self.app.setuju_lisensi);
+        self.click("Lanjut");
+        assert_eq!(self.app.halaman, Halaman::Tujuan);
+        self.click("Kembali");
+        assert_eq!(self.app.halaman, Halaman::Lisensi);
+        self.click("Lanjut");
+        assert_eq!(self.app.halaman, Halaman::Tujuan);
+        let good = self.app.rencana.tujuan.clone();
+        self.app.rencana.tujuan = "relative".into();
+        self.click("Lanjut");
+        assert_eq!(self.app.halaman, Halaman::Tujuan);
+        self.app.rencana.tujuan = good;
+        self.click("Lanjut");
+        assert_eq!(self.app.halaman, Halaman::SiapPasang);
+        self.find("Pasang");
+    }
+    fn wait(&mut self) {
+        let start = Instant::now();
+        while self.app.halaman == Halaman::Memasang {
+            assert!(start.elapsed().as_secs() < 120);
+            self.draw(vec![]);
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        assert_eq!(self.app.halaman, Halaman::Selesai);
+        assert!(self.app.selesai_ok, "{:?}", self.app.log);
+    }
+}
+#[test]
+fn wizard_navigation() {
+    let mut w = Wizard::new(Mode::Pasang);
+    w.prepare();
+    let (tx, rx) = channel();
+    drop(tx);
+    w.app.pekerja = Some(rx);
+    w.find("Pemasangan Gagal");
+    assert!(!w.app.selesai_ok);
+}
+#[test]
+#[ignore = "runner Windows sekali pakai"]
+fn wizard_hosted() {
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    assert_eq!(
+        std::env::var("EVE_RUNNER_TYPE").as_deref(),
+        Ok("github-hosted")
+    );
+    let mut w = Wizard::new(Mode::Pasang);
+    w.size = egui::vec2(tema::LEBAR_WINDOW, tema::TINGGI_WINDOW);
+    assert!(!w.app.rencana.tujuan.exists());
+    w.prepare();
+    let exe = w.app.rencana.exe();
+    w.click("Pasang");
+    w.wait();
+    w.find("Pemasangan Selesai");
+    let project = w.app.rencana.tujuan.join("hello.eve");
+    std::fs::write(&project, "cetak(6*7)").unwrap();
+    let output = std::process::Command::new(&exe)
+        .arg("run")
+        .arg(&project)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+    let mut u = Wizard::new(Mode::Copot);
+    u.click("Copot");
+    u.wait();
+    u.find("Pencopotan Selesai");
+    assert!(!exe.exists());
+    assert_eq!(std::fs::read_to_string(project).unwrap(), "cetak(6*7)");
+}

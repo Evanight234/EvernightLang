@@ -163,7 +163,7 @@ impl Apl {
 
         if respons.clicked() {
             if let Some(p) = pos {
-                if tombol_close.contains(p) {
+                if tombol_close.contains(p) && self.pekerja.is_none() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 } else if tombol_min.contains(p) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -239,8 +239,15 @@ impl Apl {
     fn serap_pesan(&mut self) {
         let mut selesai: Option<Result<(), String>> = None;
         if let Some(rx) = &self.pekerja {
-            while let Ok(p) = rx.try_recv() {
-                match p {
+            loop {
+                use std::sync::mpsc::TryRecvError;
+                match rx.try_recv() {
+                    Err(TryRecvError::Empty)=>break,
+                    Err(TryRecvError::Disconnected)=>{
+                        selesai=Some(Err("Pekerja berhenti sebelum selesai.".into()));
+                        break;
+                    }
+                    Ok(p)=>match p {
                     Pesan::Langkah { persen, teks } => {
                         self.progres.set_target(persen);
                         self.status_teks = teks.clone();
@@ -251,6 +258,8 @@ impl Apl {
                     }
                     Pesan::Selesai(hasil) => {
                         selesai = Some(hasil);
+                        break;
+                    }
                     }
                 }
             }
@@ -301,6 +310,8 @@ impl Apl {
                     self.mulai_copot();
                     return;
                 }
+                if !self.setuju_lisensi {self.pindah(Halaman::Lisensi);return;}
+                if self.rencana.validasi_tujuan().is_err(){self.pindah(Halaman::Tujuan);return;}
                 if self.rencana.per_mesin && !pasang::adalah_admin() {
                     // Perlu elevasi: minta UAC lalu keluar.
                     let arg: Vec<String> = std::env::args().skip(1).collect();
@@ -315,14 +326,15 @@ impl Apl {
                 self.mulai_pasang();
             }
             Aksi::JalankanRepl => {
-                let _ = std::process::Command::new("cmd")
-                    .args(["/C", "start", "cmd", "/K", "evernight"])
+                use std::os::windows::process::CommandExt;
+                let _ = std::process::Command::new(self.rencana.exe())
+                    .creation_flags(0x00000010) // CREATE_NEW_CONSOLE
                     .spawn();
             }
             Aksi::BukaPanduan => {
                 let panduan = self.rencana.tujuan.join("docs").join("PANDUAN.txt");
-                let _ = std::process::Command::new("cmd")
-                    .args(["/C", "start", "", &panduan.to_string_lossy()])
+                let _ = std::process::Command::new("notepad.exe")
+                    .arg(panduan)
                     .spawn();
             }
             Aksi::BukaFolder => {
@@ -342,6 +354,9 @@ impl Apl {
 
 impl eframe::App for Apl {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.pekerja.is_some() && ctx.input(|i|i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         self.serap_pesan();
         if self.progres.bergerak() || self.pekerja.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -444,7 +459,7 @@ impl eframe::App for Apl {
 
                     // Isi halaman (dengan transisi fade + geser)
                     let (alpha, geser) = self.transisi.nilai();
-                    egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.scope(|ui| {
                         // Batasi lebar kolom agar baris teks tidak terlalu
                         // panjang bila jendela diperbesar pengguna.
                         if ui.available_width() > tema::LEBAR_MAKS_KONTEN {
@@ -456,6 +471,7 @@ impl eframe::App for Apl {
                             rencana: &mut self.rencana,
                             setuju_lisensi: &mut self.setuju_lisensi,
                             progres: &self.progres,
+                            selesai_ok:self.selesai_ok,
                             status_teks: &self.status_teks,
                             log: &self.log,
                             mencopot: self.mode == Mode::Copot,
@@ -525,3 +541,6 @@ pub fn jalankan_diam(mode: Mode) -> i32 {
         }
     }
 }
+
+#[cfg(test)]
+mod wizard_tests;

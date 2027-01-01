@@ -52,6 +52,7 @@ def test():
     for path in (exe, remove, vsix):
         assert not path.exists(), path
     assert (digest(project), digest(guide)) == original
+    root.rename(root.with_name("Evernight-silent-fixtures"))
     print("Uninstalled successfully; project and edited guide preserved")
 
 
