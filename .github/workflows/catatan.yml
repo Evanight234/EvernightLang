@@ -27,6 +27,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.1
+          components: clippy
       - run: cargo build --locked --bin evernight --features sqlite,server-poll
       - run: cargo test --locked -p evernight_vm --features server-poll,sqlite --test test_web_backend
       - run: cargo clippy --locked --all-features --workspace --all-targets -- -D warnings
