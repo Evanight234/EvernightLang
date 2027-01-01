@@ -801,18 +801,10 @@ fn jadwalkan_hapus_diri(exe: &Path) -> Result<(), String> {
             Wait-Process -Id $env:EVE_SETUP_PID -Timeout 300 -ErrorAction SilentlyContinue
             if ((Get-FileHash -LiteralPath $f).Hash -eq $hash) {
                 [IO.File]::Delete($f)
-                [IO.Directory]::Delete([IO.Path]::GetDirectoryName($f), $false)
+                try { [IO.Directory]::Delete([IO.Path]::GetDirectoryName($f), $false) } catch [IO.IOException] { }
             }
         "#]);
     tanpa_jendela(&mut cmd).spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
-/// Lokasi pemasangan yang tercatat (dari registri, atau default per-user).
-pub fn baca_tujuan_terpasang() -> Option<PathBuf> {
-    if let Some((p, _)) = baca_install_location() {
-        return Some(p);
-    }
-    Some(Rencana::tujuan_default(false))
 }
 
 /// Baca lokasi pemasangan dari registri uninstall.

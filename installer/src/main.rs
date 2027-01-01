@@ -67,15 +67,7 @@ fn main() -> eframe::Result<()> {
 
     // Mode diam (otomatisasi): tanpa UI.
     if diam {
-        // Saat mencopot, kita harus lepas dari folder instalasi dulu.
-        // Windows mengunci executable yang sedang berjalan, sehingga folder
-        // tidak dapat dihapus selama kita berada di dalamnya. Solusinya:
-        // salin diri ke folder temp, lalu jalankan ulang dari sana.
-        if copot && !ada("--dari-temp") {
-            if let Some(()) = pindah_ke_temp() {
-                return Ok(());
-            }
-        }
+        // Both modes must use the same payload-only cleanup. Never delete the install tree.
         let m = if copot { Mode::Copot } else { Mode::Pasang };
         std::process::exit(app::jalankan_diam(m));
     }
@@ -113,49 +105,6 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(apl))
         }),
     )
-}
-
-/// Salin installer ini ke folder temp lalu jalankan ulang dari sana.
-///
-/// Dipakai saat mencopot: Windows mengunci executable yang sedang berjalan,
-/// sehingga folder instalasi tidak dapat dihapus selama `uninstall.exe`
-/// dijalankan dari dalamnya. Menjalankan salinan dari temp melepaskan kunci
-/// itu, sehingga pencopotan dapat menghapus folder secara penuh.
-///
-/// Mengembalikan `Some(())` bila proses temp sudah selesai (pemanggil boleh
-/// keluar), atau `None` bila gagal (pemanggil lanjut dengan cara biasa).
-fn pindah_ke_temp() -> Option<()> {
-    let diri = std::env::current_exe().ok()?;
-    let temp = std::env::temp_dir().join(format!("evernight-uninstall-{}.exe", std::process::id()));
-
-    std::fs::copy(&diri, &temp).ok()?;
-
-    // Catat folder yang harus dihapus setelah kita keluar.
-    let tujuan = pasang::baca_tujuan_terpasang();
-    if let Some(t) = &tujuan {
-        std::fs::write(
-            std::env::temp_dir().join("evernight-hapus-folder.txt"),
-            t.to_string_lossy().as_bytes(),
-        )
-        .ok();
-    }
-
-    let status = std::process::Command::new(&temp)
-        .args(["--uninstall", "--diam", "--dari-temp"])
-        .status()
-        .ok()?;
-
-    // Proses temp sudah selesai; sekarang kita (di dalam folder instalasi)
-    // dapat menghapus folder sisa. Semua ISI sudah dibersihkan oleh proses
-    // temp, jadi folder seharusnya kosong dan bisa langsung dihapus.
-    if let Some(t) = tujuan {
-        let _ = std::fs::remove_dir(&t);
-        // Bila masih ada sisa (jarang), coba hapus menyeluruh.
-        let _ = std::fs::remove_dir_all(&t);
-    }
-    let _ = std::fs::remove_file(std::env::temp_dir().join("evernight-hapus-folder.txt"));
-    let _ = std::fs::remove_file(&temp);
-    std::process::exit(if status.success() { 0 } else { 1 });
 }
 
 /// Ikon jendela dari `icon.ico` (di-embed).
