@@ -710,7 +710,7 @@ pub fn copot(hapus_ekstensi: bool, lapor: &mut dyn FnMut(Pesan)) -> Result<(), S
         if let Ok(diri) = std::env::current_exe() {
             if berkas_biasa(&uninstaller) && uninstaller.canonicalize().is_ok_and(|u| diri.canonicalize().is_ok_and(|d| d == u))
             {
-                jadwalkan_hapus_diri(&diri)?;
+                jadwalkan_hapus_diri(&uninstaller)?;
             } else if berkas_biasa(&uninstaller) && fs::read(&diri).is_ok_and(|data| sama(&uninstaller, &data)) {
                 fs::remove_file(&uninstaller).map_err(|e| e.to_string())?;
             }
@@ -789,20 +789,29 @@ fn hapus_payload(dir: &Path, payload: &Payload) -> Result<(), String> {
 
 // Remove only the running uninstaller, never a tree. Pass paths as data.
 fn jadwalkan_hapus_diri(exe: &Path) -> Result<(), String> {
+    // Windows may retain the image lock briefly after the parent exits.
+    // Wait only for this installed copy, never remove other directory contents.
     let mut cmd = Command::new("powershell.exe");
     cmd.current_dir(std::env::temp_dir())
-        .env("EVE_SETUP_PID", std::process::id().to_string())
         .env("EVE_SETUP_FILE", exe)
+        .stdin(std::process::Stdio::null())
         .args(["-NoProfile", "-NonInteractive", "-Command", r#"
             $ErrorActionPreference = 'Stop'
             $f = $env:EVE_SETUP_FILE
             if ([IO.Path]::GetFileName($f) -ne 'uninstall.exe') { exit 1 }
-            $hash = (Get-FileHash -LiteralPath $f).Hash
-            Wait-Process -Id $env:EVE_SETUP_PID -Timeout 300 -ErrorAction SilentlyContinue
-            if ((Get-FileHash -LiteralPath $f).Hash -eq $hash) {
-                [IO.File]::Delete($f)
-                try { [IO.Directory]::Delete([IO.Path]::GetDirectoryName($f), $false) } catch [IO.IOException] { }
+            $hash = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
+            for ($i = 0; $i -lt 60; $i++) {
+                if (-not [IO.File]::Exists($f)) { exit 0 }
+                if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne $hash) { exit 1 }
+                try {
+                    [IO.File]::Delete($f)
+                    break
+                } catch {
+                    Start-Sleep -Milliseconds 250
+                }
             }
+            if ([IO.File]::Exists($f)) { exit 1 }
+            try { [IO.Directory]::Delete([IO.Path]::GetDirectoryName($f), $false) } catch [IO.IOException] { }
         "#]);
     tanpa_jendela(&mut cmd).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
