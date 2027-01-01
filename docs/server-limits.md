@@ -17,7 +17,11 @@ Uji: cargo test --locked -p evernight_vm --test test_web_backend
 ## Berkas statis
 
 Untuk GET dan HEAD melalui app.statis tanpa middleware atau hanya web.cors(),
-VM membuka berkas setelah validasi jalur. Pekerja HTTP mengirim maksimum panjang
+VM memeriksa rute lalu menyerahkan validasi jalur dan pembukaan berkas ke
+pekerja HTTP. VM memeriksa kembali rute dan mount sesudah I/O, sebelum
+middleware dijalankan. Kedua tahap berbagi deadline respons; operasi sistem
+berkas yang sedang berlangsung tidak dapat dibatalkan di tengah jalan.
+Pekerja HTTP mengirim maksimum panjang
 awal dengan buffer 64 KiB. HEAD hanya mengirim header. Jika berkas dipotong
 selama transfer, koneksi ditutup tanpa menambahkan respons kedua.
 
@@ -40,3 +44,10 @@ penolakan antrean aplikasi, dan permintaan yang diproses VM. Angka ini bukan sel
 Uji pembanding: python -B tools/qa/load_local.py ACUAN KANDIDAT. Kompilasi penguji Rust
 dilakukan sebelum pengukuran. Jangan bangun project bersamaan; gunakan beberapa putaran
 dengan urutan bergantian. Setiap konfigurasi mengambil 512 sampel koneksi baru.
+
+Uji campuran: 16 gelombang, masing-masing 32 GET JSON 1 KiB dan 32 GET
+berkas 64 KiB. Setiap gelombang menunggu semua klien siap. Angka p95 dan
+p99 dilaporkan terpisah per jenis respons. Untuk memeriksa variasi throughput
+JSON, atur EVERNIGHT_QA_STEADY=1 pada proses penguji: hanya 32 dan 64 klien
+JSON, masing-masing 8.192 permintaan, tanpa gelombang campuran. Uji tersebut
+bukan pengganti soak 8 jam.
