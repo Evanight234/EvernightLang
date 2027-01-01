@@ -13,3 +13,18 @@ Keduanya bilangan bulat 1 sampai 86400000. Nilai contoh adalah default baru.
 - Pengiriman respons mendapat batas 10 detik terpisah. Saat shutdown, pembaca idle berhenti, pekerjaan yang belum diambil dibuang dan respons yang telah diproses mendapat kesempatan dikirim.
 
 Uji: cargo test --locked -p evernight_vm --test test_web_backend
+
+## Berkas statis
+
+Untuk GET dan HEAD melalui app.statis tanpa middleware atau hanya web.cors(),
+VM membuka berkas setelah validasi jalur. Pekerja HTTP mengirim maksimum panjang
+awal dengan buffer 64 KiB. HEAD hanya mengirim header. Jika berkas dipotong
+selama transfer, koneksi ditutup tanpa menambahkan respons kedua.
+
+Middleware kustom dapat membaca dan mengganti isi, sehingga jalur tersebut,
+simulasi, dan res.berkas tetap memakai buffer penuh. Jangan ubah berkas yang
+sedang dikirim; terbitkan pembaruan dengan penggantian atomik.
+
+Uji: python -B tools/qa/stream.py target/release/evernight
+Bandingkan dua biner dengan tools/qa/banding_statis.py (psutil). Laporkan
+p95 dan p99 pada 32 klien serta puncak memori tersampel, bukan batas mutlak.

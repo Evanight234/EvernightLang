@@ -112,10 +112,42 @@ pub struct WebServerConfig {
     pub on_ready: Option<Value>,
 }
 
+struct StaticFile {
+    handle: fs::File,
+    length: u64,
+}
+type Reply = (RawHttpResponse, Option<StaticFile>);
+
+fn send_file(
+    stream: &mut TcpStream,
+    resp: &RawHttpResponse,
+    file: StaticFile,
+    head: bool,
+) -> io::Result<()> {
+    let mut out = ResponseWriter {
+        stream,
+        until: Instant::now() + IO_LIMIT,
+    };
+    super::http::tulis_header(&mut out, resp, file.length)?;
+    if !head {
+        // Never send bytes appended after the Content-Length snapshot.
+        let mut input = file.handle.take(file.length);
+        let mut buf = vec![0; 64 * 1024];
+        while input.limit() > 0 {
+            let n = input.read(&mut buf)?;
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            out.write_all(&buf[..n])?;
+        }
+    }
+    out.flush()
+}
+
 struct HttpJob {
     until: Instant,
     req: RawHttpRequest,
-    resp_tx: mpsc::SyncSender<RawHttpResponse>,
+    resp_tx: mpsc::SyncSender<Reply>,
 }
 
 #[derive(Clone)]
@@ -249,11 +281,15 @@ pub(super) fn jalankan_dengan_batas(
             Ok(job) => {
                 // Jangan jalankan mutasi jika pekerjaan sudah kedaluwarsa di antrean.
                 if Instant::now() >= job.until {
-                    let _ = job.resp_tx.try_send(timeout_response());
+                    let _ = job.resp_tx.try_send((timeout_response(), None));
                     continue;
                 }
-                let resp = proses_permintaan(vm, &app_rc, job.req, line);
-                let _ = job.resp_tx.send(resp);
+                let mut file = None;
+                let resp = dispatch(vm, &app_rc, job.req, line, Some(&mut file));
+                if resp.status != 200 || !resp.body.is_empty() {
+                    file = None;
+                }
+                let _ = job.resp_tx.send((resp, file));
                 served += 1;
                 if let Some(maks) = cfg.max_requests {
                     if served >= maks {
@@ -336,7 +372,11 @@ fn tangani_koneksi_worker(
         RawHttpResponse::text(503, "Server sibuk atau berhenti")
     } else {
         match resp_rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(r) => r,
+            Ok((r, Some(file))) => {
+                let _ = send_file(&mut stream, &r, file, is_head);
+                return;
+            }
+            Ok((r, None)) => r,
             Err(mpsc::RecvTimeoutError::Timeout) => timeout_response(),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 RawHttpResponse::text(503, "Server berhenti")
@@ -373,6 +413,16 @@ pub fn proses_permintaan(
     raw_req: RawHttpRequest,
     line: usize,
 ) -> RawHttpResponse {
+    dispatch(vm, app_rc, raw_req, line, None)
+}
+
+fn dispatch(
+    vm: &mut Vm,
+    app_rc: &Rc<RefCell<WebApp>>,
+    raw_req: RawHttpRequest,
+    line: usize,
+    file: Option<&mut Option<StaticFile>>,
+) -> RawHttpResponse {
     let (routes_snapshot, global_mw, static_mounts, nf_handler, err_handler) = {
         let app = app_rc.borrow();
         (
@@ -384,6 +434,18 @@ pub fn proses_permintaan(
         )
     };
 
+    // Custom middleware may inspect or replace the body. Preserve its buffered API.
+    let mut file = file.filter(|_| {
+        global_mw.iter().all(|mw| {
+            matches!(
+                mw,
+                Value::MetodeAsli {
+                    id: super::WEB_METHOD_MW_CORS,
+                    ..
+                }
+            )
+        })
+    });
     let (params, target) = match cocokkan_rute(&routes_snapshot, &raw_req.method, &raw_req.raw_path)
     {
         HasilRute::Cocok {
@@ -400,9 +462,13 @@ pub fn proses_permintaan(
             )
         }
         HasilRute::MetodeTidakDiizinkan { diizinkan } => {
-            if let Some(static_resp) =
-                coba_static_mounts(vm, &static_mounts, &raw_req.method, &raw_req.path)
-            {
+            if let Some(static_resp) = coba_static_mounts(
+                vm,
+                &static_mounts,
+                &raw_req.method,
+                &raw_req.path,
+                file.as_deref_mut(),
+            ) {
                 (
                     std::collections::HashMap::new(),
                     MatchedTarget::Static(static_resp),
@@ -415,9 +481,13 @@ pub fn proses_permintaan(
             }
         }
         HasilRute::TidakDitemukan => {
-            if let Some(static_resp) =
-                coba_static_mounts(vm, &static_mounts, &raw_req.method, &raw_req.path)
-            {
+            if let Some(static_resp) = coba_static_mounts(
+                vm,
+                &static_mounts,
+                &raw_req.method,
+                &raw_req.path,
+                file.as_deref_mut(),
+            ) {
                 (
                     std::collections::HashMap::new(),
                     MatchedTarget::Static(static_resp),
@@ -464,6 +534,9 @@ pub fn proses_permintaan(
     match hasil {
         Ok(val) => ekstrak_raw_respons(vm, val, &res_val),
         Err(err) => {
+            if let Some(slot) = file {
+                *slot = None;
+            }
             if let Some(cb) = err_handler {
                 let err_res_val = Value::Web(Rc::new(RefCell::new(WebObj::Respons(WebRespons {
                     raw: RawHttpResponse::empty(500),
@@ -639,6 +712,7 @@ fn coba_static_mounts(
     mounts: &[super::StaticMount],
     metode: &str,
     req_path: &str,
+    mut file: Option<&mut Option<StaticFile>>,
 ) -> Option<RawHttpResponse> {
     if !matches!(metode, "GET" | "HEAD") || mounts.is_empty() {
         return None;
@@ -661,7 +735,7 @@ fn coba_static_mounts(
             continue;
         };
 
-        if let Some(resp) = layani_berkas_statis(vm, &mount.dir, rel) {
+        if let Some(resp) = layani_berkas_statis(vm, &mount.dir, rel, file.as_deref_mut()) {
             return Some(resp);
         }
     }
@@ -669,7 +743,12 @@ fn coba_static_mounts(
     None
 }
 
-fn layani_berkas_statis(vm: &Vm, dir_rel: &str, rel_path: &str) -> Option<RawHttpResponse> {
+fn layani_berkas_statis(
+    vm: &Vm,
+    dir_rel: &str,
+    rel_path: &str,
+    file: Option<&mut Option<StaticFile>>,
+) -> Option<RawHttpResponse> {
     // Tolak segmen traversal `..` dan null byte.
     if rel_path.contains('\0') {
         return Some(RawHttpResponse::text(403, "Akses berkas ditolak"));
@@ -688,9 +767,7 @@ fn layani_berkas_statis(vm: &Vm, dir_rel: &str, rel_path: &str) -> Option<RawHtt
     let Ok(base_dir) = vm.resolve_sandbox(dir_rel) else {
         return None;
     };
-    let Ok(canon_base) = base_dir.canonicalize() else {
-        return None;
-    };
+    let canon_base = base_dir;
 
     let mut target = canon_base.clone();
     for seg in clean_segments {
@@ -699,7 +776,7 @@ fn layani_berkas_statis(vm: &Vm, dir_rel: &str, rel_path: &str) -> Option<RawHtt
     if target.is_dir() {
         target.push("index.html");
     }
-    if !target.exists() || !target.is_file() {
+    if !target.is_file() {
         return None;
     }
 
@@ -710,6 +787,20 @@ fn layani_berkas_statis(vm: &Vm, dir_rel: &str, rel_path: &str) -> Option<RawHtt
         return Some(RawHttpResponse::text(403, "Akses berkas ditolak (sandbox)"));
     }
 
+    if let Some(slot) = file {
+        let handle = fs::File::open(&canon_target).ok()?;
+        let meta = handle.metadata().ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        *slot = Some(StaticFile {
+            handle,
+            length: meta.len(),
+        });
+        let mut resp = RawHttpResponse::empty(200);
+        resp.set_header("Content-Type", mime_dari_ekstensi(&canon_target));
+        return Some(resp);
+    }
     muat_raw_berkas(&canon_target).ok()
 }
 

@@ -34,6 +34,8 @@ def fixture(exe, load=False, database=None):
             "saat_siap": fungsi(info) { tulis_file("port.txt", f"{info.port}") }
         })""")
         if load:
+            (app / "dist" / "large.bin").write_bytes(bytes(range(256)) * 65539)
+            (app / "dist" / "zero.txt").touch()
             (app / "dist" / "fixture.txt").write_bytes(b"x" * 65536)
             route = 'app.dapatkan("/qa", fungsi() { kembali { "data": "' + "x" * 1013 + '" } })'
             server = server.replace('app.jalankan(0,', route + chr(10) + 'app.jalankan(0,')
@@ -85,9 +87,11 @@ def test_browser(engine, url):
         expect(cards).to_have_count(3)
         expect(cards.last).to_contain_text(note)
         expect(field).to_be_focused()
-        page.goto(url + "/api/catatan")
-        page.go_back()
-        expect(cards).to_have_count(3)
+        for _ in range(100):
+            page.goto(url + "/api/catatan", wait_until="domcontentloaded")
+            page.go_back(wait_until="domcontentloaded")
+            expect(cards).to_have_count(3)
+            expect(cards.last).to_contain_text(note)
         cards.last.get_by_role("button").press("Enter")
         expect(cards).to_have_count(2)
         page.reload()

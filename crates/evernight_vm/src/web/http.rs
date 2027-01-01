@@ -516,6 +516,18 @@ pub fn tulis_respons_http(
     resp: &RawHttpResponse,
     is_head: bool,
 ) -> std::io::Result<()> {
+    tulis_header(stream, resp, resp.body.len() as u64)?;
+    if !is_head && !resp.body.is_empty() {
+        stream.write_all(&resp.body)?;
+    }
+    stream.flush()
+}
+
+pub(super) fn tulis_header(
+    stream: &mut dyn Write,
+    resp: &RawHttpResponse,
+    length: u64,
+) -> std::io::Result<()> {
     let mut out = String::with_capacity(256);
     out.push_str(&format!(
         "HTTP/1.1 {} {}\r\n",
@@ -538,7 +550,7 @@ pub fn tulis_respons_http(
         out.push_str("\r\n");
     }
 
-    if !has_content_type && !resp.body.is_empty() {
+    if !has_content_type && length != 0 {
         out.push_str("Content-Type: text/plain; charset=utf-8\r\n");
     }
 
@@ -548,14 +560,10 @@ pub fn tulis_respons_http(
         out.push_str("\r\n");
     }
 
-    out.push_str(&format!("Content-Length: {}\r\n", resp.body.len()));
+    out.push_str(&format!("Content-Length: {}\r\n", length));
     out.push_str("Connection: close\r\n\r\n");
 
-    stream.write_all(out.as_bytes())?;
-    if !is_head && !resp.body.is_empty() {
-        stream.write_all(&resp.body)?;
-    }
-    stream.flush()
+    stream.write_all(out.as_bytes())
 }
 
 pub fn validasi_header_aman(teks: &str) -> Result<(), String> {
