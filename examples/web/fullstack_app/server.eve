@@ -6,15 +6,63 @@
 impor "web"
 impor "json"
 impor utilitas
+impor sistem
+impor kamus
 
-tetap persisten = "--sqlite" dalam argumen()
+tetap konfigurasi = env("EVN_CATATAN_USERS", "")
+tetap multi = "--multi" dalam argumen() atau konfigurasi != ""
+tetap persisten = "--sqlite" dalam argumen() atau multi
 tetap lokasi = "catatan.sqlite3"
+
+fungsi baca_state(pemilik, awal) {
+    jika persisten {
+        impor "sqlite" sebagai db
+        variabel data = db.daftar(lokasi, pemilik)
+        jika data.dapatkan("catatan", kosong) != kosong {
+            awal = json.urai(data.catatan)
+        }
+    }
+    awal["pemilik"] = pemilik
+    kembali awal
+}
+
+fungsi pengguna_aktif() {
+    variabel akses = {}
+    jika multi {
+        variabel akun = kosong
+        coba { akun = json.urai(konfigurasi) }
+        tangkap (err) { lempar "EVN_CATATAN_USERS harus berupa objek JSON" }
+        pastikan (adalah_kamus(akun) dan panjang(akun) > 0)
+        untuk nama dalam kunci(akun) {
+            variabel token = akun[nama]
+            pastikan (panjang(nama) > 0 dan panjang(nama) <= 30)
+            untuk huruf dalam nama {
+                pastikan (huruf dalam "abcdefghijklmnopqrstuvwxyz0123456789_-")
+            }
+            pastikan (adalah_teks(token) dan panjang(token) == 64)
+            untuk huruf dalam token {
+                pastikan (huruf dalam "0123456789abcdef")
+            }
+            variabel izin = "Bearer " + token
+            pastikan (ada_kunci(akses, izin) == salah)
+            akses[izin] = baca_state("akun:" + nama, {"seq":0, "items":[]})
+        }
+    }
+    kembali akses
+}
+
+fungsi pilih_state(req, akses, lokal) {
+    jika multi {
+        kembali akses.dapatkan(req.ambil_kepala("authorization", ""), kosong)
+    }
+    kembali lokal
+}
 
 fungsi simpan(state, baru) {
     jika persisten {
         impor "sqlite" sebagai db
         coba {
-            db.transaksi(lokasi, "lokal", [["catatan", json.tulis(baru)]])
+            db.transaksi(lokasi, state.pemilik, [["catatan", json.tulis(baru)]])
         } tangkap (err) {
             kembali salah
         }
@@ -45,12 +93,16 @@ fungsi baca_isi(req) {
     kembali kosong
 }
 
-fungsi daftarkan_api_catatan(api, state) {
-    api.dapatkan("/catatan", fungsi() {
+fungsi daftarkan_api_catatan(api, lokal, akses) {
+    api.dapatkan("/catatan", fungsi(req, res) {
+        variabel state = pilih_state(req, akses, lokal)
+        jika state == kosong { kembali res.status(401).json({"galat":"Autentikasi diperlukan"}) }
         kembali { "jumlah": panjang(state.items), "data": state.items }
     })
 
     api.kirim("/catatan", fungsi(req, res) {
+        variabel state = pilih_state(req, akses, lokal)
+        jika state == kosong { kembali res.status(401).json({"galat":"Autentikasi diperlukan"}) }
         jika tolak_asal(req) { kembali res.status(403).json({"galat":"Asal ditolak"}) }
         variabel isi = baca_isi(req)
         jika isi == kosong { kembali res.status(status_buruk).json({"galat":"Isi tidak valid"}) }
@@ -64,6 +116,8 @@ fungsi daftarkan_api_catatan(api, state) {
     })
 
     api.put("/catatan/:id", fungsi(req, res) {
+        variabel state = pilih_state(req, akses, lokal)
+        jika state == kosong { kembali res.status(401).json({"galat":"Autentikasi diperlukan"}) }
         jika tolak_asal(req) { kembali res.status(403).json({"galat":"Asal ditolak"}) }
         variabel isi = baca_isi(req)
         jika isi == kosong { kembali res.status(status_buruk).json({"galat":"Isi tidak valid"}) }
@@ -83,6 +137,8 @@ fungsi daftarkan_api_catatan(api, state) {
     })
 
     api.hapus("/catatan/:id", fungsi(req, res) {
+        variabel state = pilih_state(req, akses, lokal)
+        jika state == kosong { kembali res.status(401).json({"galat":"Autentikasi diperlukan"}) }
         jika tolak_asal(req) { kembali res.status(403).json({"galat":"Asal ditolak"}) }
         variabel target = req.param.id
         variabel baru = [c untuk c dalam state.items jika teks(c.id) != target]
@@ -106,14 +162,13 @@ fungsi buat_app_fullstack() {
         ],
     }
 
-    jika persisten {
-        impor "sqlite" sebagai db
-        variabel data = db.daftar(lokasi, "lokal")
-        jika data.dapatkan("catatan", kosong) != kosong { state = json.urai(data.catatan) }
-    } lainnya { app.gunakan(web.cors()) }
+    variabel akses = pengguna_aktif()
+    jika multi == salah { state = baca_state("lokal", state) }
+    jika persisten == salah { app.gunakan(web.cors()) }
     variabel api = app.grup("/api")
-    daftarkan_api_catatan(api, state)
+    daftarkan_api_catatan(api, state, akses)
 
+    jika multi { kembali app }
     jika ada_file("dist/index.html") {
         app.statis("/", "dist")
     } lainnya {

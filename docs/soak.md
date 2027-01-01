@@ -1,0 +1,41 @@
+# Soak server dan rollback ZIP
+
+Jalankan dari akar repo, dengan Python 3 dan psutil. Pilih biner release lokal
+yang tidak sedang dibangun ulang. Beban hanya ke server anak di loopback dengan
+port dinamis. Folder Catatan dan aset disalin ke direktori sementara.
+
+~~~powershell
+python -B tools/qa/soak.py target/release/evernight.exe smoke.jsonl --warmup 2 --duration 10 --clients 4 --interval 2 --cooldown 2
+python -B tools/qa/soak.py target/release/evernight.exe kandidat.jsonl
+~~~
+
+Perintah kedua berjalan sekitar 8 jam 11 menit: pemanasan 600 detik, 28.800
+detik beban 32 klien membaca JSON 1 KiB secara bersamaan, lalu 60 detik idle.
+Pengukuran 5 detik sekali. Setiap sampel JSONL mencatat RSS, private bytes
+jika tersedia, handle/FD, jumlah respons dan latensi kumulatif per fase;
+angka cooldown mempertahankan hitungan beban. Berkas baru wajib dipakai.
+Latensi dalam milidetik dibulatkan ke atas termasuk koneksi dan validasi JSON.
+Jika tidak ada baris end, pengujian belum lengkap. full_profile hanya menyatakan
+konfigurasi, bukan hasil lulus. Periksa exit code dan daftar problems.
+
+Watchdog sampel membatasi memori server anak 384 MiB dan 512 handle/FD.
+Berhenti pula jika tidak ada respons sukses pada interval setelah 10 detik.
+Galat mulai 0,1% dan p95 mulai 100 ms pada 32 klien memblokir kelulusan.
+Di atas satu jam, tren linear private bytes di atas 1 MiB/jam atau metrik
+private tidak tersedia perlu ditinjau. Ini bukan pembuktian bebas kebocoran
+dan bukan uji endurance CRUD, model ML atau instalasi GUI.
+
+## Pemulihan paket portabel Windows
+
+Gunakan hanya ZIP tepercaya. Tiap ZIP memerlukan SHA256SUMS.txt tepercaya di
+folder yang sama, dengan satu baris berisi SHA-256 dan nama ZIP. Contoh:
+
+~~~powershell
+python -B tools/qa/rollback_zip.py ../../outputs/v0.5.2/evernight-0.5.2-windows-x64.zip ../../outputs/catatan-pintar/Evernight-dac0fea-preview-win64.zip
+~~~
+
+Skrip mengekstrak dua paket ke direktori sementara, memeriksa versi dan hasil
+skrip pengguna, mengganti folder aktif dengan kandidat dan memulihkan versi
+lama. Hash semua berkas lama serta sumber pengguna harus sama persis.
+Kesamaan teks versi tidak berarti kedua biner identik. Ini tidak menjalankan
+Setup.exe dan tidak menguji integrasi PATH, VSIX atau migrasi database.

@@ -1,0 +1,81 @@
+//! Local fixture only. Independent of the Python GIL and of Evernight's HTTP parser.
+use std::{
+    io::{Read, Write},
+    net::{SocketAddr, TcpStream},
+    sync::{Arc, Barrier},
+    thread,
+    time::{Duration, Instant},
+};
+fn fetch(addr: SocketAddr, path: &str, expected: &[u8]) -> std::io::Result<bool> {
+    let wait = Duration::from_secs(5);
+    let mut s = TcpStream::connect_timeout(&addr, wait)?;
+    s.set_read_timeout(Some(wait))?;
+    s.set_write_timeout(Some(wait))?;
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    s.write_all(req.as_bytes())?;
+    let mut data = Vec::with_capacity(expected.len() + 1024);
+    s.take(131072).read_to_end(&mut data)?;
+    Ok(data.starts_with(b"HTTP/1.1 200 ")
+        && data
+            .windows(4)
+            .position(|x| x == b"\r\n\r\n")
+            .is_some_and(|at| &data[at + 4..] == expected))
+}
+fn main() {
+    let port: u16 = std::env::args().nth(1).unwrap().parse().unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut failed = false;
+    for (path, data) in [
+        (
+            "/qa",
+            format!("{{\"data\":\"{}\"}}", "x".repeat(1013)).into_bytes(),
+        ),
+        ("/fixture.txt", vec![b'x'; 65536]),
+    ] {
+        let data = Arc::new(data);
+        assert!(fetch(addr, path, &data).unwrap());
+        for clients in [1, 8, 32, 64] {
+            let barrier = Arc::new(Barrier::new(clients));
+            let start = Instant::now();
+            let threads: Vec<_> = (0..clients)
+                .map(|_| {
+                    let b = barrier.clone();
+                    let d = data.clone();
+                    thread::spawn(move || {
+                        b.wait();
+                        (0..512 / clients)
+                            .filter_map(|_| {
+                                let now = Instant::now();
+                                fetch(addr, path, &d)
+                                    .unwrap_or(false)
+                                    .then(|| now.elapsed().as_secs_f64() * 1000.)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let mut ms: Vec<_> = threads
+                .into_iter()
+                .flat_map(|t| t.join().unwrap())
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            let p = |q: usize| {
+                ms.get((ms.len() * q).div_ceil(100).saturating_sub(1))
+                    .copied()
+                    .unwrap_or(f64::INFINITY)
+            };
+            println!(
+                "{path} clients={clients} ok={} errors={} p95={:.2} p99={:.2} rps={:.1}",
+                ms.len(),
+                512 - ms.len(),
+                p(95),
+                p(99),
+                ms.len() as f64 / start.elapsed().as_secs_f64()
+            );
+            failed |= ms.len() != 512 || (path == "/qa" && clients == 32 && p(95) >= 100.);
+        }
+    }
+    if failed {
+        std::process::exit(1)
+    }
+}

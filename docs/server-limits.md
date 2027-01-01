@@ -28,3 +28,15 @@ sedang dikirim; terbitkan pembaruan dengan penggantian atomik.
 Uji: python -B tools/qa/stream.py target/release/evernight
 Bandingkan dua biner dengan tools/qa/banding_statis.py (psutil). Laporkan
 p95 dan p99 pada 32 klien serta puncak memori tersampel, bukan batas mutlak.
+
+## Profil beban tinggi
+
+Aktifkan server-poll dengan cargo build --release --locked -p evernight_cli --features server-poll,sqlite.
+Fitur ini menunggu kesiapan listener melalui mio alih-alih tidur tetap 5 ms saat idle.
+Pengecekan shutdown saat menunggu dibatasi 50 ms. Mode tanpa fitur mempertahankan std.
+Jika senyap salah, saat server berhenti normal, stderr merangkum koneksi diterima,
+penolakan antrean aplikasi, dan permintaan yang diproses VM. Angka ini bukan seluruh backlog OS.
+
+Uji pembanding: python -B tools/qa/load_local.py ACUAN KANDIDAT. Kompilasi penguji Rust
+dilakukan sebelum pengukuran. Jangan bangun project bersamaan; gunakan beberapa putaran
+dengan urutan bergantian. Setiap konfigurasi mengambil 512 sampel koneksi baru.

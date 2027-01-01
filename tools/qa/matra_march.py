@@ -19,7 +19,7 @@ cetak(mt.latih.cross_val_score(p,X,y,2))
 EXE = Path(sys.argv[1]).resolve()
 
 
-def kernel(tmp):
+def kernel(tmp, source=SOURCE):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -37,7 +37,7 @@ def kernel(tmp):
                 time.sleep(.05)
         else:
             raise TimeoutError("Kernel not ready")
-        conn.request("POST", "/api/sel/jalankan", json.dumps({"id": "qa", "kode": SOURCE}),
+        conn.request("POST", "/api/sel/jalankan", json.dumps({"id": "qa", "kode": source}),
                      {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
         response = conn.getresponse()
         data = json.loads(response.read())
@@ -57,3 +57,26 @@ for i in range(5):
         march = kernel(tmp)
         assert cli == march == [1, 0.5], (cli, march)
         print(i + 1, cli, march)
+
+# Train once, save to disk, reload both in a second process and in March.
+train = """impor "matra" sebagai mt
+variabel p = mt.alur.PipaKerja([["skala",mt.pra.Standarisasi()],["model",mt.model.KNNKlasifikasi(1)]])
+p.latih(mt.larik([[0,0],[1,1],[2,2]]),[0,1,1])
+tulis_file("pipa.txt", mt.alur.ekspor(p))
+"""
+restore = """impor "matra" sebagai mt
+variabel p = mt.alur.impor_bundel(baca_file("pipa.txt"))
+"""
+predict = """
+variabel x = p.prediksi(mt.larik([[0,0],[2,2]]))
+cetak([x[0],x[1]])
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    results = []
+    for i, script in enumerate([train, restore]):
+        src = Path(tmp) / f"pipa{i}.eve"
+        src.write_text(script + predict, encoding="utf8")
+        results.append(json.loads(subprocess.check_output([EXE, src], cwd=tmp, timeout=10)))
+    results.append(kernel(tmp, restore + predict))
+    assert results == [[0, 1]] * 3, results
+    print("trained, fresh CLI, fresh March:", results)

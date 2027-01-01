@@ -162,6 +162,7 @@ pub fn jalankan(args: &[String]) -> i32 {
                         }
                         let dir = file_path
                             .parent()
+                            .filter(|dir| !dir.as_os_str().is_empty())
                             .map(|p| p.to_path_buf())
                             .unwrap_or_else(|| cwd.clone());
                         (file_path, dir)

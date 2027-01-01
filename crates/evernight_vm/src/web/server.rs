@@ -197,6 +197,16 @@ pub(super) fn jalankan_dengan_batas(
         )
     })?;
 
+    #[cfg(feature = "server-poll")]
+    let (listener, mut poll, mut events) = {
+        let mut socket = mio::net::TcpListener::from_std(listener);
+        let poll =
+            mio::Poll::new().map_err(|e| EvernightError::bahaya("WEB", line, 0, e.to_string()))?;
+        poll.registry()
+            .register(&mut socket, mio::Token(0), mio::Interest::READABLE)
+            .map_err(|e| EvernightError::bahaya("WEB", line, 0, e.to_string()))?;
+        (socket, poll, mio::Events::with_capacity(8))
+    };
     let url = format!("http://{}:{}", cfg.host, actual_port);
     if !cfg.senyap {
         println!("[evernight web] Server berjalan di {}", url);
@@ -228,22 +238,48 @@ pub(super) fn jalankan_dengan_batas(
 
     let listener_shutdown = Arc::clone(&shutdown);
     let listener_handle = thread::spawn(move || {
+        let mut accepted = 0_u64;
+        let mut rejected = 0_u64;
         while !listener_shutdown.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    #[cfg(feature = "server-poll")]
+                    let stream = TcpStream::from(stream);
+                    accepted += 1;
                     // Jangan tahan soket tanpa batas atau menghambat shutdown.
                     match accept_tx.try_send((stream, Instant::now())) {
                         Ok(()) => {}
-                        Err(mpsc::TrySendError::Full(stream)) => drop(stream),
+                        Err(mpsc::TrySendError::Full(stream)) => {
+                            rejected += 1;
+                            drop(stream)
+                        }
                         Err(mpsc::TrySendError::Disconnected(_)) => break,
                     }
                 }
                 Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
+                    #[cfg(feature = "server-poll")]
+                    if let Err(e) = poll.poll(&mut events, Some(Duration::from_millis(50))) {
+                        if e.kind() != ErrorKind::Interrupted {
+                            return Err(e);
+                        }
+                    }
+                    #[cfg(not(feature = "server-poll"))]
                     thread::sleep(Duration::from_millis(5));
                 }
-                Err(_) => break,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::Interrupted
+                            | ErrorKind::ConnectionAborted
+                            | ErrorKind::ConnectionReset
+                    ) =>
+                {
+                    continue
+                }
+                Err(e) => return Err(e),
             }
         }
+        Ok((accepted, rejected))
     });
 
     let mut worker_handles = Vec::with_capacity(WORKER_COUNT);
@@ -305,11 +341,17 @@ pub(super) fn jalankan_dengan_batas(
 
     shutdown.store(true, Ordering::SeqCst);
     drop(job_rx);
-    let _ = listener_handle.join();
+    let listener_result = listener_handle.join();
     for handle in worker_handles {
         let _ = handle.join();
     }
     app_rc.borrow_mut().shutdown = None;
+    let (accepted, rejected) = listener_result
+        .map_err(|_| EvernightError::bahaya("WEB", line, 0, "Listener berhenti"))?
+        .map_err(|e| EvernightError::bahaya("WEB", line, 0, e.to_string()))?;
+    if !cfg.senyap {
+        eprintln!("[evernight web] accepted={accepted} queue_rejected={rejected} served={served}");
+    }
     Ok(())
 }
 

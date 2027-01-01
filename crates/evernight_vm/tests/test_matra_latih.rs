@@ -399,3 +399,69 @@ untuk i dari 1 sampai 16 {
         "{out:?}"
     );
 }
+
+#[test]
+fn bundel_pipa_proses_baru() {
+    let path = std::env::temp_dir().join(format!("eve-pipa-{}.txt", std::process::id()));
+    if let Some(file) = std::env::var_os("EVE_TEST_BUNDEL") {
+        let data = std::fs::read_to_string(file).unwrap();
+        let p = evernight_vm::matra::PipaKerja::dari_bundel(&data).unwrap();
+        let x = evernight_vm::MatraArray::dari_vektor_2d(vec![0., 0., 2., 2.], 2, 2);
+        let Value::Larik(out) = p
+            .prediksi(&Value::Larik(std::rc::Rc::new(std::cell::RefCell::new(x))))
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(out.borrow().data, [0., 1.]);
+        assert_eq!(p.bundel().unwrap(), data);
+        return;
+    }
+    let (result, out) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+variabel p = mt.alur.PipaKerja([["skala",mt.pra.Standarisasi()],["model",mt.model.KNNKlasifikasi(1)]])
+p.latih(mt.larik([[0,0],[1,1],[2,2]]),[0,1,1])
+variabel s = mt.alur.ekspor(p)
+variabel q = mt.alur.impor_bundel(s)
+cetak(q.prediksi(mt.larik([[0,0]]))[0])
+kembali s
+"#,
+    );
+    let Value::Teks(s) = result.unwrap() else {
+        panic!()
+    };
+    assert_eq!(out, ["0"]);
+    for invalid in [
+        s.replace("V1", "V2"),
+        s.replace("\nz\n2\n", "\nz\n1\n"),
+        s.replace("\nknn-class\n2\n3\n1\n", "\nknn-class\n2\n3\n9\n"),
+        s.replacen("0.0", "NaN", 1),
+        format!("{s}extra"),
+    ] {
+        assert!(evernight_vm::matra::PipaKerja::dari_bundel(&invalid).is_err());
+    }
+    std::fs::write(&path, s).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "bundel_pipa_proses_baru"])
+        .env("EVE_TEST_BUNDEL", &path)
+        .status()
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn bundel_regresi_presisi() {
+    let (result, _) = eksekusi_output(
+        r#"
+impor "matra" sebagai mt
+variabel p = mt.alur.PipaKerja([["scale",mt.pra.Standarisasi()],["linear",mt.model.regresi_linear(0.01,100)]])
+variabel X = mt.larik([[0],[1],[2],[3]])
+p.latih(X,[1,3,5,7])
+variabel q = mt.alur.impor_bundel(mt.alur.ekspor(p))
+kembali p.prediksi(X)[2] == q.prediksi(X)[2]
+"#,
+    );
+    assert_eq!(result.unwrap(), Value::Bolean(true));
+}

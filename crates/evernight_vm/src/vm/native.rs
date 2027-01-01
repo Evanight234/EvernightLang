@@ -1623,6 +1623,26 @@ impl Vm {
                 Ok(())
             }
 
+            crate::matra::MATRA_FN_EKSPOR_PIPA | crate::matra::MATRA_FN_IMPOR_PIPA => {
+                let hasil = match (id, args.as_slice()) {
+                    (crate::matra::MATRA_FN_EKSPOR_PIPA, [Value::Pipa(p)]) => {
+                        p.borrow().bundel().map(Value::Teks)
+                    }
+                    (crate::matra::MATRA_FN_IMPOR_PIPA, [Value::Teks(s)]) => {
+                        PipaKerja::dari_bundel(s).map(|p| Value::Pipa(Rc::new(RefCell::new(p))))
+                    }
+                    _ => Err(
+                        "Gunakan matra.alur.ekspor(pipa) atau matra.alur.impor_bundel(teks)".into(),
+                    ),
+                };
+                match hasil {
+                    Ok(v) => {
+                        self.stack.push(v);
+                        Ok(())
+                    }
+                    Err(e) => self.raise(rchunk, "ARG", &e, line),
+                }
+            }
             crate::matra::MATRA_FN_PIPA_KERJA => {
                 let mut langkah = Vec::new();
 

@@ -1,4 +1,7 @@
 pub mod alur;
+mod bundel;
+pub const MATRA_FN_EKSPOR_PIPA: u16 = 1063;
+pub const MATRA_FN_IMPOR_PIPA: u16 = 1064;
 pub mod grafik;
 pub mod larik;
 pub mod latih;
@@ -676,6 +679,18 @@ pub fn buat_modul_matra() -> Value {
     map.insert("Pipeline".to_string(), fn_pipa.clone());
 
     let mut alur_map = HashMap::new();
+    for (name, id) in [
+        ("ekspor", MATRA_FN_EKSPOR_PIPA),
+        ("impor_bundel", MATRA_FN_IMPOR_PIPA),
+    ] {
+        alur_map.insert(
+            name.to_owned(),
+            Value::FungsiAsli {
+                name: name.to_owned(),
+                id,
+            },
+        );
+    }
     alur_map.insert("PipaKerja".to_string(), fn_pipa.clone());
     alur_map.insert("pipa_kerja".to_string(), fn_pipa.clone());
     alur_map.insert("pipa".to_string(), fn_pipa.clone());

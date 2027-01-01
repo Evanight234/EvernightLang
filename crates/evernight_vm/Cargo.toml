@@ -13,6 +13,7 @@ name = "benchmark"
 harness = false
 
 [features]
+server-poll = ["dep:mio"]
 sqlite = ["dep:sqlx", "dep:tokio"]
 
 [dependencies.sqlx]
@@ -24,4 +25,9 @@ optional = true
 [dependencies.tokio]
 version = "1"
 features = ["rt", "time"]
+optional = true
+
+[dependencies.mio]
+version = "1"
+features = ["net", "os-poll"]
 optional = true
