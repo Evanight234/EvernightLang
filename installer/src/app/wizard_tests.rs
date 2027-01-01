@@ -135,3 +135,29 @@ fn wizard_hosted() {
     assert!(!exe.exists());
     assert_eq!(std::fs::read_to_string(project).unwrap(), "cetak(6*7)");
 }
+
+#[test]
+fn tinjau_mesin_tidak_meneruskan_perintah() {
+    let r = Rencana {
+        per_mesin: true,
+        tujuan: "C:\\Program Files\\O'Brien & Tes --silent \u{e9}".into(),
+        tambah_path: false,
+        asosiasi_eve: true,
+        pasang_ekstensi: false,
+        buat_pintasan: true,
+    };
+    let arg = r.argumen_mesin().unwrap();
+    assert!(!arg.contains("--silent") && !arg.contains(' '));
+    let restored = Rencana::tinjau_mesin(&arg).unwrap();
+    assert_eq!(restored.tujuan, r.tujuan);
+    assert!(restored.per_mesin && restored.asosiasi_eve && restored.buat_pintasan);
+    assert!(!restored.tambah_path && !restored.pasang_ekstensi);
+    for bad in [
+        "--silent",
+        "--tinjau-mesin=1",
+        "--tinjau-mesin=1111ff",
+        "--tinjau-mesin=11112e",
+    ] {
+        assert!(Rencana::tinjau_mesin(bad).is_none());
+    }
+}

@@ -67,10 +67,9 @@ impl Rencana {
         }
     }
 
-    /// Folder `bin` hasil pemasangan.
     pub fn validasi_tujuan(&self) -> Result<(), String> {
-        let p=&self.tujuan;
-        if !p.is_absolute() || p.file_name().is_none() || p.components().any(|c| c==std::path::Component::ParentDir) {
+        let p = &self.tujuan;
+        if !p.is_absolute() || p.file_name().is_none() || p.components().any(|c| c == std::path::Component::ParentDir) {
             return Err("Pilih subfolder dengan jalur absolut tanpa '..'.".into());
         }
         if p.ancestors().any(|a| a.is_file()) {
@@ -79,6 +78,47 @@ impl Rencana {
         Ok(())
     }
 
+    // Hanya data pilihan. Tidak meneruskan mode diam atau persetujuan lisensi.
+    pub fn argumen_mesin(&self) -> Result<String, String> {
+        self.validasi_tujuan()?;
+        let path = self.tujuan.to_str().ok_or("Nama folder tidak valid")?;
+        let flags = [self.tambah_path, self.asosiasi_eve, self.pasang_ekstensi, self.buat_pintasan];
+        let mut data = String::from("--tinjau-mesin=");
+        for flag in flags {
+            data.push(if flag { '1' } else { '0' });
+        }
+        for byte in path.bytes() {
+            use std::fmt::Write;
+            write!(&mut data, "{byte:02x}").unwrap();
+        }
+        Ok(data)
+    }
+
+    pub fn tinjau_mesin(arg: &str) -> Option<Self> {
+        let data = arg.strip_prefix("--tinjau-mesin=")?;
+        let (flags, path) = data.split_at_checked(4)?;
+        if !flags.bytes().all(|b| matches!(b, b'0' | b'1')) || !path.is_ascii() || path.len() % 2 != 0 {
+            return None;
+        }
+        let bytes = (0..path.len()).step_by(2)
+            .map(|i| u8::from_str_radix(&path[i..i+2], 16))
+            .collect::<Result<Vec<_>, _>>().ok()?;
+        let path = String::from_utf8(bytes).ok()?;
+        if path.contains('\0') { return None; }
+        let flags = flags.as_bytes();
+        let plan = Self {
+            per_mesin: true,
+            tujuan: path.into(),
+            tambah_path: flags[0] == b'1',
+            asosiasi_eve: flags[1] == b'1',
+            pasang_ekstensi: flags[2] == b'1',
+            buat_pintasan: flags[3] == b'1',
+        };
+        plan.validasi_tujuan().ok()?;
+        Some(plan)
+    }
+
+    /// Folder BIN hasil pemasangan.
     pub fn bin(&self) -> PathBuf {
         self.tujuan.join("bin")
     }
@@ -955,15 +995,18 @@ pub fn adalah_admin() -> bool {
 }
 
 /// Jalankan ulang installer dengan elevasi UAC.
-pub fn jalankan_ulang_elevasi(argumen: &[String]) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Tidak tahu lokasi sendiri: {}", e))?;
-    let arg = argumen.join(" ");
+pub fn jalankan_ulang_elevasi(rencana: &Rencana) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Tidak tahu lokasi sendiri: {e}"))?;
+    let arg = rencana.argumen_mesin()?;
     let skrip = format!(
-        "Start-Process -FilePath '{}' -ArgumentList '{}' -Verb RunAs",
-        exe.to_string_lossy().replace('\'', "''"),
-        arg.replace('\'', "''")
+        "Start-Process -FilePath '{}' -ArgumentList '{arg}' -Verb RunAs -ErrorAction Stop; Write-Output 'EVE_STARTED'",
+        exe.to_string_lossy().replace('\'', "''")
     );
-    powershell(&skrip).map(|_| ())
+    let output = powershell(&skrip)?;
+    if !output.lines().any(|line| line.trim() == "EVE_STARTED") {
+        return Err("Izin administrator dibatalkan atau gagal. Coba lagi atau pilih Hanya saya.".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

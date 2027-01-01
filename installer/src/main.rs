@@ -99,7 +99,12 @@ fn main() -> eframe::Result<()> {
             tema::pasang_font(&cc.egui_ctx);
             tema::pasang_gaya(&cc.egui_ctx);
             let mut apl = Apl::baru(mode);
-            if let Some(i) = mulai {
+            if mode == Mode::Pasang && arg.len() == 2 && arg[1].starts_with("--tinjau-mesin=") {
+                if let Some(rencana) = pasang::Rencana::tinjau_mesin(&arg[1]) {
+                    apl.rencana = rencana;
+                    apl.halaman = ui::halaman::Halaman::Lisensi;
+                }
+            } else if let Some(i) = mulai {
                 apl.halaman = ui::halaman::Halaman::dari_indeks(i);
             }
             Ok(Box::new(apl))

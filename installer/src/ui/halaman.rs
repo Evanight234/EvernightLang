@@ -340,6 +340,9 @@ fn isi(
                 );
             } else {
                 judul(ui, "Siap Pasang");
+                if !konteks.status_teks.is_empty() {
+                    ui.colored_label(tema::BAHAYA, konteks.status_teks);
+                }
                 sub(ui, "Periksa pilihan Anda, lalu tekan Pasang.");
                 ui.add_space(12.0);
 

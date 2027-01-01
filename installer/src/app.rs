@@ -60,7 +60,7 @@ impl Apl {
             transisi: AnimasiHalaman::default(),
             hover: (0..6).map(|_| AnimasiHover::default()).collect(),
             riak: (0..6).map(|_| AnimasiRiak::default()).collect(),
-            status_teks: "Menyiapkan...".to_string(),
+            status_teks: String::new(),
             log: Vec::new(),
             pekerja: None,
             selesai_ok: false,
@@ -292,11 +292,13 @@ impl Apl {
         match aksi {
             Aksi::Lanjut => {
                 if let Some(h) = self.halaman.berikutnya() {
+                    self.status_teks.clear();
                     self.pindah(h);
                 }
             }
             Aksi::Mundur => {
                 if let Some(h) = self.halaman.sebelumnya() {
+                    self.status_teks.clear();
                     self.pindah(h);
                 }
             }
@@ -310,13 +312,19 @@ impl Apl {
                     self.mulai_copot();
                     return;
                 }
-                if !self.setuju_lisensi {self.pindah(Halaman::Lisensi);return;}
-                if self.rencana.validasi_tujuan().is_err(){self.pindah(Halaman::Tujuan);return;}
+                if !self.setuju_lisensi {
+                    self.pindah(Halaman::Lisensi);
+                    return;
+                }
+                if self.rencana.validasi_tujuan().is_err() {
+                    self.pindah(Halaman::Tujuan);
+                    return;
+                }
                 if self.rencana.per_mesin && !pasang::adalah_admin() {
                     // Perlu elevasi: minta UAC lalu keluar.
-                    let arg: Vec<String> = std::env::args().skip(1).collect();
-                    if let Err(e) = pasang::jalankan_ulang_elevasi(&arg) {
-                        self.log.push(format!("! Gagal elevasi: {}", e));
+                    if let Err(e) = pasang::jalankan_ulang_elevasi(&self.rencana) {
+                        self.status_teks = e;
+                        ctx.request_repaint();
                         return;
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -471,7 +479,7 @@ impl eframe::App for Apl {
                             rencana: &mut self.rencana,
                             setuju_lisensi: &mut self.setuju_lisensi,
                             progres: &self.progres,
-                            selesai_ok:self.selesai_ok,
+                            selesai_ok: self.selesai_ok,
                             status_teks: &self.status_teks,
                             log: &self.log,
                             mencopot: self.mode == Mode::Copot,
