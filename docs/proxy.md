@@ -1,6 +1,6 @@
 # S05: HTTPS masuk melalui Nginx
 
-Profil [evernight.conf](../deploy/proxy/evernight.conf) untuk satu API HTTP biasa
+Contoh konfigurasi [evernight.conf](../deploy/proxy/evernight.conf) untuk satu API HTTP biasa
 pada host Linux khusus, IPv4, Nginx 1.19.4+ dengan modul SSL. Bukan konfigurasi
 Vercel, WebSocket, atau TLS bawaan VM. Port 80 tidak dibuka.
 
@@ -42,4 +42,4 @@ untuk klien TLS. Konfigurasi Nginx masuk terpisah dari klien keluar.
 CI Linux menjalankan python3 -B tools/qa/proxy.py target/debug/evernight
 dengan Nginx, OpenSSL dan curl. Port lokal dan sertifikat sekali pakai.
 Uji ini memeriksa jalur masuk, penolakan nama yang salah dan rantai tidak
-tepercaya oleh curl. Untuk HTTPS keluar, lihat [klien opsional](https-client.md).
+tepercaya oleh curl. Untuk HTTPS keluar, lihat [klien HTTPS bawaan](https-client.md).
