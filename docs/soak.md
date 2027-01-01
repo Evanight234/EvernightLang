@@ -77,3 +77,10 @@ Profil close tetap default untuk kompatibilitas dan pengujian koneksi baru.
 Gunakan terpisah: koneksi per permintaan dapat menumpuk TIME_WAIT dan
 menghabiskan sumber daya jaringan lokal. Jangan menafsirkan TIME_WAIT
 sebagai RAM yang ditahan oleh VM.
+
+Semua thread penguji dilepas sesudah pengajuan pekerjaan terakhir. Sebelum
+mengirim GET, penguji mengganti koneksi berumur >= 200 ms sejak awal
+permintaan sebelumnya atau yang telah menerima tanda penutupan. Penghitung
+retired_before_send adalah bagian dari new, bukan respons atau percobaan
+ulang. Lima contoh galat per fase mencatat tahap, umur, dan durasi. Galat
+setelah pengiriman tetap dihitung tanpa retry.

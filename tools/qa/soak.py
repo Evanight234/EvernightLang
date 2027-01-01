@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import psutil
 
 from catatan import fixture
+from session import renew_idle
 
 
 def percentile(hist, q):
@@ -38,13 +39,20 @@ def run(args, record):
     trends = []
     gaps = []
     sockets = Counter()
+    ready = Event()
+    examples = []
 
     def traffic():
         conn = HTTPConnection("127.0.0.1", port, timeout=4)
         persistent = args.transport == "keep-alive"
+        last_started = 0.0
+        ready.wait()
         try:
             while not stop.is_set():
                 t = monotonic()
+                retired = persistent and renew_idle(conn, last_started, t)
+                age_ms = round((t - last_started) * 1000) if last_started else None
+                last_started = t
                 fresh = conn.sock is None
                 stage = "connect"
                 try:
@@ -70,6 +78,10 @@ def run(args, record):
                 ms = ceil((monotonic() - t) * 1000)
                 with lock:
                     sockets["new" if fresh else "reused"] += 1
+                    if retired:
+                        sockets["retired_before_send"] += 1
+                    if result != "ok" and len(examples) < 5:
+                        examples.append(dict(error=result, fresh=fresh, previous_start_ms=age_ms, elapsed_ms=ms))
                     counts[result] += 1
                     if result == "ok":
                         hist[min(ms, 10000)] += 1
@@ -93,12 +105,13 @@ def run(args, record):
                 current = counts.copy()
                 latency = hist.copy()
                 connections = sockets.copy()
+                errors = examples.copy()
             elapsed = monotonic() - start
             if elapsed - previous > 3 * args.interval:
                 gaps.append((phase, elapsed, elapsed - previous))
             previous = elapsed
             record(event="sample", phase=phase, seconds=round(elapsed, 3), rss_mib=rss,
-                   private_bytes=private, handles=handles, counts=current, connections=connections,
+                   private_bytes=private, handles=handles, counts=current, connections=connections, error_examples=errors,
                    p95=percentile(latency, .95), p99=percentile(latency, .99))
             if max(memory.rss, private or 0) > args.max_mib * 2**20 or handles > 512:
                 raise RuntimeError("Server resource ceiling exceeded")
@@ -119,13 +132,22 @@ def run(args, record):
         port = urlsplit(url).port
         server, = [p for p in psutil.Process().children() if Path(p.exe()).samefile(exe)]
         with ThreadPoolExecutor(args.clients) as pool:
-            jobs = [pool.submit(traffic) for _ in range(args.clients)]
+            jobs = []
+            try:
+                for _ in range(args.clients):
+                    jobs.append(pool.submit(traffic))
+            except BaseException:
+                stop.set()
+                raise
+            finally:
+                ready.set()
             try:
                 watch("warmup", args.warmup)
                 with lock:
                     counts.clear()
                     hist.clear()
                     sockets.clear()
+                    examples.clear()
                 watch("load", args.duration)
             finally:
                 stop.set()

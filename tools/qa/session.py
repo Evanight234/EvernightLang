@@ -1,10 +1,24 @@
 """Exercise sequential HTTP keep-alive, close framing and socket rotation."""
 import http.client
 import json
+import select
 from pathlib import Path
 import sys
 import time
 from catatan import fixture
+
+
+def renew_idle(conn, last_started, now):
+    """Retire an aging or already closed socket before sending, never retry."""
+    sock = conn.sock
+    if sock is None:
+        return False
+    # Conservative age from request start: the server may already have
+    # finished while the client was descheduled before reading the response.
+    if now - last_started >= .200 or select.select([sock], [], [], 0)[0]:
+        conn.close()
+        return True
+    return False
 
 
 def test(url):
@@ -30,6 +44,12 @@ def test(url):
         assert get(conn, "keep-alive") == "keep-alive"
         time.sleep(.6)
         assert conn.sock.recv(1) == b""
+        assert renew_idle(conn, time.monotonic(), time.monotonic())
+        started = time.monotonic()
+        assert get(conn, "keep-alive") == "keep-alive"
+        time.sleep(.32)
+        assert renew_idle(conn, started, time.monotonic())
+        assert get(conn, "close") == "close"
     finally:
         conn.close()
 

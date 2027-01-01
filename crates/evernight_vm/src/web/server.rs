@@ -368,10 +368,7 @@ pub(super) fn jalankan_dengan_batas(
                 // Idle sockets cannot hold a worker for the full header deadline.
                 let left = (accepted + SESSION_IDLE.min(deadlines.read))
                     .saturating_duration_since(Instant::now());
-                if left.is_zero()
-                    || stream.set_read_timeout(Some(left)).is_err()
-                    || !matches!(stream.peek(&mut [0]), Ok(1))
-                {
+                if !next_request_ready(&stream, left) {
                     continue;
                 }
             }
@@ -459,6 +456,20 @@ pub(super) fn jalankan_dengan_batas(
         eprintln!("[evernight web] accepted={accepted} queue_rejected={rejected} served={served}");
     }
     Ok(())
+}
+
+// A busy worker pool can outlive the idle budget even though the next
+// request is already in the kernel buffer. Never discard those bytes just
+// because this socket had to wait in the queue. The reader still enforces
+// the original absolute deadline, including queue time.
+fn next_request_ready(stream: &TcpStream, left: Duration) -> bool {
+    let configured = if left.is_zero() {
+        // tangani_koneksi_worker restores blocking mode before parsing.
+        stream.set_nonblocking(true)
+    } else {
+        stream.set_read_timeout(Some(left))
+    };
+    configured.is_ok() && matches!(stream.peek(&mut [0]), Ok(1))
 }
 
 fn tangani_koneksi_worker(
@@ -1034,6 +1045,22 @@ pub fn nilai_validasi_header(nama: &str, nilai: &str) -> Result<(), String> {
 #[cfg(test)]
 mod accept_tests {
     use super::*;
+
+    #[test]
+    fn queued_keepalive_preserves_ready_bytes_at_idle_expiry() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        assert!(!next_request_ready(&server, Duration::ZERO));
+        server.set_nonblocking(false).unwrap();
+        client.write_all(b"GET").unwrap();
+        assert!(next_request_ready(&server, Duration::from_secs(2)));
+        assert!(next_request_ready(&server, Duration::ZERO));
+        server.set_nonblocking(false).unwrap();
+        let mut data = [0; 3];
+        server.read_exact(&mut data).unwrap();
+        assert_eq!(data, *b"GET");
+    }
 
     #[test]
     fn pressure_retries_are_bounded_and_do_not_hide_permanent_errors() {

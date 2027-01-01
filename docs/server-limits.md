@@ -65,3 +65,8 @@ Maksimum 256 permintaan per koneksi. Sesudah satu respons, socket kembali
 ke antrean terbatas; batas tunggu awal permintaan berikutnya 250 ms
 atau deadline baca bila lebih kecil. Antrean penuh, shutdown, atau idle
 dapat menutup socket lebih awal. Uji: python -B tools/qa/session.py EXE.
+
+Saat anggaran idle berakhir di antrean, pekerja memeriksa socket tanpa
+menunggu. Jika data sudah tersedia, permintaan tetap dibaca dengan deadline
+baca awal. Tanpa data socket ditutup. Klien sebaiknya tidak mengasumsikan
+bahwa socket lama pasti masih terhubung.
