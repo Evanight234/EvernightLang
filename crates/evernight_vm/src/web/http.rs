@@ -433,6 +433,14 @@ pub fn baca_permintaan_http(
     remote_ip: String,
     max_body: usize,
 ) -> Result<Option<RawHttpRequest>, HttpReadError> {
+    baca_sesi(stream, remote_ip, max_body).map(|req| req.map(|(r, _)| r))
+}
+
+pub(super) fn baca_sesi(
+    stream: &mut dyn Read,
+    remote_ip: String,
+    max_body: usize,
+) -> Result<Option<(RawHttpRequest, bool)>, HttpReadError> {
     let Some((head_str, initial_body)) = baca_bagian_kepala(stream, true)? else {
         return Ok(None);
     };
@@ -470,20 +478,41 @@ pub fn baca_permintaan_http(
         .map(|c| urai_cookie(c))
         .unwrap_or_default();
     let query = urai_kueri(&query_string);
+    // Only explicit sequential, bodyless HTTP/1.1 GETs may reuse the socket.
+    // Never interpret surplus buffered bytes as another request.
+    let reuse = version == "HTTP/1.1"
+        && parts.next().is_none()
+        && method_raw == "GET"
+        && initial_body.is_empty()
+        && headers
+            .get("connection")
+            .is_some_and(|v| v.eq_ignore_ascii_case("keep-alive"))
+        && ![
+            "content-length",
+            "transfer-encoding",
+            "upgrade",
+            "expect",
+            "proxy-connection",
+        ]
+        .iter()
+        .any(|h| headers.contains_key(*h));
     let body = baca_tubuh_http(stream, initial_body, &headers, max_body, false)?;
 
-    Ok(Some(RawHttpRequest {
-        method,
-        raw_target: target_clean.to_string(),
-        raw_path,
-        path,
-        query_string,
-        query,
-        headers,
-        cookies,
-        body,
-        remote_ip,
-    }))
+    Ok(Some((
+        RawHttpRequest {
+            method,
+            raw_target: target_clean.to_string(),
+            raw_path,
+            path,
+            query_string,
+            query,
+            headers,
+            cookies,
+            body,
+            remote_ip,
+        },
+        reuse,
+    )))
 }
 
 fn strip_scheme_host(target: &str) -> &str {
@@ -516,7 +545,16 @@ pub fn tulis_respons_http(
     resp: &RawHttpResponse,
     is_head: bool,
 ) -> std::io::Result<()> {
-    tulis_header(stream, resp, resp.body.len() as u64)?;
+    tulis_sesi(stream, resp, is_head, false)
+}
+
+pub(super) fn tulis_sesi(
+    stream: &mut dyn Write,
+    resp: &RawHttpResponse,
+    is_head: bool,
+    reuse: bool,
+) -> std::io::Result<()> {
+    tulis_header(stream, resp, resp.body.len() as u64, reuse)?;
     if !is_head && !resp.body.is_empty() {
         stream.write_all(&resp.body)?;
     }
@@ -527,6 +565,7 @@ pub(super) fn tulis_header(
     stream: &mut dyn Write,
     resp: &RawHttpResponse,
     length: u64,
+    reuse: bool,
 ) -> std::io::Result<()> {
     let mut out = String::with_capacity(256);
     out.push_str(&format!(
@@ -561,7 +600,11 @@ pub(super) fn tulis_header(
     }
 
     out.push_str(&format!("Content-Length: {}\r\n", length));
-    out.push_str("Connection: close\r\n\r\n");
+    out.push_str(if reuse {
+        "Connection: keep-alive\r\n\r\n"
+    } else {
+        "Connection: close\r\n\r\n"
+    });
 
     stream.write_all(out.as_bytes())
 }

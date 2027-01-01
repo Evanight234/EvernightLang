@@ -22,6 +22,13 @@ class ReportTests(unittest.TestCase):
     def test_complete(self):
         self.assertEqual(summarize(trace())["status"], "pass")
 
+    def test_socket_pressure_blocks_even_below_error_threshold(self):
+        rows = list(trace())
+        rows[-1]["counts"]["connect:OSError:10055"] = 1
+        result = summarize(rows)
+        self.assertEqual(result["status"], "review")
+        self.assertIn("socket 10055", result["issues"])
+
     def test_sleep(self):
         result = summarize(trace(gap=True))
         self.assertEqual(result["status"], "review")

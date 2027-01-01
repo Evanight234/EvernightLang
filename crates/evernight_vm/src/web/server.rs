@@ -1,8 +1,8 @@
 //! Actor VM single-owner + thread-pool TCP HTTP/1.1 untuk modul `web`.
 
 use super::http::{
-    baca_permintaan_http, mime_dari_ekstensi, tulis_respons_http, validasi_header_aman,
-    RawHttpRequest, RawHttpResponse, DEFAULT_MAX_BODY_BYTES,
+    baca_sesi, mime_dari_ekstensi, tulis_respons_http, validasi_header_aman, RawHttpRequest,
+    RawHttpResponse, DEFAULT_MAX_BODY_BYTES,
 };
 use super::router::{cocokkan_rute, HasilRute, RuteWeb};
 use super::template::render_template_str;
@@ -39,6 +39,8 @@ fn accept_backoff(err: &io::Error, failures: u32) -> Option<Duration> {
 }
 
 const WORKER_COUNT: usize = 8;
+const MAX_SESSION_REQUESTS: u16 = 256;
+const SESSION_IDLE: Duration = Duration::from_millis(250);
 
 const MAX_SOCKET_QUEUE: usize = 64;
 const IO_LIMIT: Duration = Duration::from_secs(10);
@@ -170,7 +172,7 @@ fn send_file(
         stream,
         until: Instant::now() + IO_LIMIT,
     };
-    super::http::tulis_header(&mut out, resp, file.length)?;
+    super::http::tulis_header(&mut out, resp, file.length, false)?;
     if !head {
         // Never send bytes appended after the Content-Length snapshot.
         let mut input = file.handle.take(file.length);
@@ -275,7 +277,10 @@ pub(super) fn jalankan_dengan_batas(
         return Ok(());
     }
 
-    let (accept_tx, accept_rx) = mpsc::sync_channel::<(TcpStream, Instant)>(MAX_SOCKET_QUEUE);
+    let (accept_tx, accept_rx) = mpsc::sync_channel::<(TcpStream, Instant, u16)>(MAX_SOCKET_QUEUE);
+    // Only the listener holds a strong sender so workers cannot keep the queue alive.
+    let accept_tx = Arc::new(accept_tx);
+    let recycle = Arc::downgrade(&accept_tx);
     let accept_rx = Arc::new(Mutex::new(accept_rx));
     let (job_tx, job_rx) = mpsc::sync_channel::<HttpJob>(64);
 
@@ -292,7 +297,7 @@ pub(super) fn jalankan_dengan_batas(
                     pressure_failures = 0;
                     accepted += 1;
                     // Jangan tahan soket tanpa batas atau menghambat shutdown.
-                    match accept_tx.try_send((stream, Instant::now())) {
+                    match accept_tx.try_send((stream, Instant::now(), 0)) {
                         Ok(()) => {}
                         Err(mpsc::TrySendError::Full(stream)) => {
                             rejected += 1;
@@ -341,11 +346,12 @@ pub(super) fn jalankan_dengan_batas(
         cfg.max_body
     };
     for _ in 0..WORKER_COUNT {
+        let recycle = recycle.clone();
         let rx = Arc::clone(&accept_rx);
         let tx = job_tx.clone();
         let w_shutdown = Arc::clone(&shutdown);
         worker_handles.push(thread::spawn(move || loop {
-            let (stream, accepted) = {
+            let (mut stream, accepted, served) = {
                 let guard = match rx.lock() {
                     Ok(g) => g,
                     Err(_) => break,
@@ -358,7 +364,31 @@ pub(super) fn jalankan_dengan_batas(
             if w_shutdown.load(Ordering::Relaxed) {
                 break;
             }
-            tangani_koneksi_worker(stream, &tx, max_body, &w_shutdown, accepted, deadlines);
+            if served > 0 {
+                // Idle sockets cannot hold a worker for the full header deadline.
+                let left = (accepted + SESSION_IDLE.min(deadlines.read))
+                    .saturating_duration_since(Instant::now());
+                if left.is_zero()
+                    || stream.set_read_timeout(Some(left)).is_err()
+                    || !matches!(stream.peek(&mut [0]), Ok(1))
+                {
+                    continue;
+                }
+            }
+            if tangani_koneksi_worker(
+                &mut stream,
+                &tx,
+                max_body,
+                &w_shutdown,
+                accepted,
+                deadlines,
+                served + 1 < MAX_SESSION_REQUESTS,
+            ) {
+                // Yield after one response so a hot client cannot monopolize a worker.
+                if let Some(sender) = recycle.upgrade() {
+                    let _ = sender.try_send((stream, Instant::now(), served + 1));
+                }
+            }
         }));
     }
     drop(job_tx);
@@ -432,15 +462,16 @@ pub(super) fn jalankan_dengan_batas(
 }
 
 fn tangani_koneksi_worker(
-    mut stream: TcpStream,
+    stream: &mut TcpStream,
     job_tx: &mpsc::SyncSender<HttpJob>,
     max_body: usize,
     shutdown: &AtomicBool,
     accepted: Instant,
     deadlines: Deadlines,
-) {
+    allow_reuse: bool,
+) -> bool {
     if stream.set_nonblocking(false).is_err() {
-        return;
+        return false;
     }
     let remote_ip = stream
         .peer_addr()
@@ -448,32 +479,28 @@ fn tangani_koneksi_worker(
         .unwrap_or_else(|_| "127.0.0.1".to_owned());
     let until = accepted + deadlines.read;
     let mut reader = RequestReader {
-        stream: &mut stream,
+        stream,
         shutdown,
         until,
     };
-    let parsed = baca_permintaan_http(&mut reader, remote_ip, max_body);
+    let parsed = baca_sesi(&mut reader, remote_ip, max_body);
     if shutdown.load(Ordering::Relaxed) {
-        return;
+        return false;
     }
     if Instant::now() >= until {
         send_response(
-            &mut stream,
+            stream,
             &RawHttpResponse::text(408, "Waktu baca permintaan habis"),
             false,
         );
-        return;
+        return false;
     }
-    let req = match parsed {
+    let (req, reuse) = match parsed {
         Ok(Some(r)) => r,
-        Ok(None) => return,
+        Ok(None) => return false,
         Err(e) => {
-            send_response(
-                &mut stream,
-                &RawHttpResponse::text(e.status, e.message),
-                false,
-            );
-            return;
+            send_response(stream, &RawHttpResponse::text(e.status, e.message), false);
+            return false;
         }
     };
     let is_head = req.method == "HEAD";
@@ -514,8 +541,8 @@ fn tangani_koneksi_worker(
                 }));
             }
             Ok(Reply::Done(r, Some(file))) => {
-                let _ = send_file(&mut stream, &r, file, is_head);
-                return;
+                let _ = send_file(stream, &r, file, is_head);
+                return false;
             }
             Ok(Reply::Done(r, None)) => break r,
             Err(mpsc::RecvTimeoutError::Timeout) => break timeout_response(),
@@ -524,7 +551,21 @@ fn tangani_koneksi_worker(
             }
         }
     };
-    send_response(&mut stream, &resp, is_head);
+    if allow_reuse
+        && reuse
+        && resp.status == 200
+        && resp.get_header("connection").is_none()
+        && !shutdown.load(Ordering::Relaxed)
+        && stream.set_nodelay(true).is_ok()
+    {
+        let mut out = ResponseWriter {
+            stream,
+            until: Instant::now() + IO_LIMIT,
+        };
+        return super::http::tulis_sesi(&mut out, &resp, false, true).is_ok();
+    }
+    send_response(stream, &resp, is_head);
+    false
 }
 
 fn timeout_response() -> RawHttpResponse {

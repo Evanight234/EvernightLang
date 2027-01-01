@@ -6,7 +6,7 @@ port dinamis. Folder Catatan dan aset disalin ke direktori sementara.
 
 ~~~powershell
 python -B tools/qa/soak.py target/release/evernight.exe smoke.jsonl --warmup 2 --duration 10 --clients 4 --interval 2 --cooldown 2
-python -B tools/qa/soak.py target/release/evernight.exe kandidat.jsonl
+python -B tools/qa/soak.py target/release/evernight.exe kandidat.jsonl --transport keep-alive
 ~~~
 
 Perintah kedua berjalan sekitar 8 jam 11 menit: pemanasan 600 detik, 28.800
@@ -63,3 +63,17 @@ Pada Windows dan Linux, listener mencoba kembali kegagalan sementara akibat
 keterbatasan deskriptor atau buffer socket hingga delapan kali (total jeda
 395 ms). Kegagalan permanen tetap dikembalikan. Ini bukan perbaikan untuk
 komputer tidur dan tidak memperpanjang deadline permintaan.
+
+## Profil koneksi
+
+Profil keep-alive meminta penggunaan ulang TCP secara eksplisit. JSONL
+mencantumkan connections.new (upaya koneksi baru) dan connections.reused
+(permintaan melalui socket yang sudah ada). Setiap kegagalan tetap dihitung,
+tanpa mengulangi permintaan. Kode socket 10055 selama beban memblokir
+kelulusan terlepas dari persentase. Prefiks connect/send/headers/body
+menandai tahap gagal. Bandingkan hanya hasil dengan profil transport sama.
+
+Profil close tetap default untuk kompatibilitas dan pengujian koneksi baru.
+Gunakan terpisah: koneksi per permintaan dapat menumpuk TIME_WAIT dan
+menghabiskan sumber daya jaringan lokal. Jangan menafsirkan TIME_WAIT
+sebagai RAM yang ditahan oleh VM.

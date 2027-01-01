@@ -73,7 +73,9 @@ def summarize(rows):
     total = sum(counts.values())
     bad = total - counts.get("ok", 0)
     issues = list(last.get("problems", []))
-    if gaps:
+    if any(key.endswith(":10055") for key in counts) and "socket 10055" not in issues:
+        issues.append("socket 10055")
+    if gaps and "sampling gap" not in issues:
         issues.append("sampling gap")
     points = [(r["seconds"], r["private_bytes"]) for r in samples]
     slope = None
@@ -94,6 +96,7 @@ def summarize(rows):
     status = "failed" if failure is not None else "incomplete" if not end else (
         "review" if issues else "pass")
     return dict(status=status, sha256=config["sha256"], elapsed=elapsed,
+                transport=config.get("transport", "close"), connections=last.get("connections"),
                 observed_s=round(observed, 3), longest_s=round(longest, 3),
                 gaps_phase_end_duration=gaps, errors_at_second=errors,
                 counts=counts, failed_requests=bad, p95=last.get("p95"), p99=last.get("p99"),

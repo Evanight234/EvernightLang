@@ -28,7 +28,7 @@ def percentile(hist, q):
 
 def run(args, record):
     exe = args.exe.resolve(strict=True)
-    record(event="start", sha256=sha256(exe.read_bytes()).hexdigest(),
+    record(event="start", transport=args.transport, sha256=sha256(exe.read_bytes()).hexdigest(),
            host=platform.platform(), clients=args.clients, warmup=args.warmup,
            duration=args.duration, interval=args.interval, cooldown=args.cooldown)
     stop = Event()
@@ -37,30 +37,44 @@ def run(args, record):
     hist = Counter()
     trends = []
     gaps = []
+    sockets = Counter()
 
     def traffic():
-        while not stop.is_set():
-            conn = HTTPConnection("127.0.0.1", port, timeout=4)
-            t = monotonic()
-            try:
-                conn.request("GET", "/qa")
-                response = conn.getresponse()
-                if response.status == 200 and json.loads(response.read(2048)) == expected:
-                    result = "ok"
-                else:
-                    result = str(response.status) if response.status != 200 else "invalid"
-            except (HTTPException, OSError, ValueError) as exc:
-                result = type(exc).__name__
-                code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
-                if code is not None:
-                    result += ":" + str(code)
-            finally:
-                conn.close()
-            ms = ceil((monotonic() - t) * 1000)
-            with lock:
-                counts[result] += 1
-                if result == "ok":
-                    hist[min(ms, 10000)] += 1
+        conn = HTTPConnection("127.0.0.1", port, timeout=4)
+        persistent = args.transport == "keep-alive"
+        try:
+            while not stop.is_set():
+                t = monotonic()
+                fresh = conn.sock is None
+                stage = "connect"
+                try:
+                    if fresh:
+                        conn.connect()
+                    stage = "send"
+                    conn.request("GET", "/qa", headers={"Connection": args.transport})
+                    stage = "headers"
+                    response = conn.getresponse()
+                    stage = "body"
+                    body = response.read(2048)
+                    if response.status == 200 and json.loads(body) == expected:
+                        result = "ok"
+                    else:
+                        result = str(response.status) if response.status != 200 else "invalid"
+                except (HTTPException, OSError, ValueError) as exc:
+                    result = stage + ":" + type(exc).__name__
+                    code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+                    if code is not None:
+                        result += ":" + str(code)
+                if not persistent or result != "ok":
+                    conn.close()
+                ms = ceil((monotonic() - t) * 1000)
+                with lock:
+                    sockets["new" if fresh else "reused"] += 1
+                    counts[result] += 1
+                    if result == "ok":
+                        hist[min(ms, 10000)] += 1
+        finally:
+            conn.close()
 
     def watch(phase, duration):
         start = monotonic()
@@ -78,12 +92,13 @@ def run(args, record):
             with lock:
                 current = counts.copy()
                 latency = hist.copy()
+                connections = sockets.copy()
             elapsed = monotonic() - start
             if elapsed - previous > 3 * args.interval:
                 gaps.append((phase, elapsed, elapsed - previous))
             previous = elapsed
             record(event="sample", phase=phase, seconds=round(elapsed, 3), rss_mib=rss,
-                   private_bytes=private, handles=handles, counts=current,
+                   private_bytes=private, handles=handles, counts=current, connections=connections,
                    p95=percentile(latency, .95), p99=percentile(latency, .99))
             if max(memory.rss, private or 0) > args.max_mib * 2**20 or handles > 512:
                 raise RuntimeError("Server resource ceiling exceeded")
@@ -110,6 +125,7 @@ def run(args, record):
                 with lock:
                     counts.clear()
                     hist.clear()
+                    sockets.clear()
                 watch("load", args.duration)
             finally:
                 stop.set()
@@ -125,13 +141,17 @@ def run(args, record):
     ok = counts["ok"]
     p95 = percentile(hist, .95)
     problems = ["sampling gap"] if gaps else []
+    if any(key.endswith(":10055") for key in counts):
+        problems.append("socket 10055")
+    if args.transport == "keep-alive" and not sockets["reused"]:
+        problems.append("no socket reuse")
     if not ok or ok / sum(counts.values()) <= .999:
         problems.append("error rate")
     if args.clients == 32 and (not ok or p95 >= 100):
         problems.append("p95")
     if args.duration >= 3600 and (slope is None or slope > 1):
         problems.append("private memory trend requires review")
-    record(event="end", counts=counts, p95=p95, p99=percentile(hist, .99),
+    record(event="end", counts=counts, connections=sockets, p95=p95, p99=percentile(hist, .99),
            private_mib_hour=slope if args.duration >= 3600 else None, problems=problems, gaps=gaps,
            full_profile=args.duration >= 28800 and args.warmup >= 600 and args.cooldown >= 60
            and args.interval == 5 and args.clients == 32)
@@ -141,6 +161,7 @@ def run(args, record):
 
 if __name__ == "__main__":
     parser = ArgumentParser()
+    parser.add_argument("--transport", choices=["keep-alive", "close"], default="close")
     parser.add_argument("exe", type=Path)
     parser.add_argument("report", type=Path)
     for field, default in [("clients", 32), ("warmup", 600), ("duration", 28800),

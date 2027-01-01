@@ -51,3 +51,17 @@ p99 dilaporkan terpisah per jenis respons. Untuk memeriksa variasi throughput
 JSON, atur EVERNIGHT_QA_STEADY=1 pada proses penguji: hanya 32 dan 64 klien
 JSON, masing-masing 8.192 permintaan, tanpa gelombang campuran. Uji tersebut
 bukan pengganti soak 8 jam.
+
+## Koneksi HTTP berulang
+
+Klien dapat mengirim Connection: keep-alive untuk GET HTTP/1.1 berurutan
+tanpa body. Server hanya menggunakan ulang koneksi untuk respons 200
+buffered yang tidak menetapkan Connection sendiri. Berkas streaming, HEAD,
+framing body, upgrade, dan byte tambahan saat membaca header tetap menutup
+koneksi. Pipelining tidak didukung. Default tanpa permintaan eksplisit
+adalah close.
+
+Maksimum 256 permintaan per koneksi. Sesudah satu respons, socket kembali
+ke antrean terbatas; batas tunggu awal permintaan berikutnya 250 ms
+atau deadline baca bila lebih kecil. Antrean penuh, shutdown, atau idle
+dapat menutup socket lebih awal. Uji: python -B tools/qa/session.py EXE.
