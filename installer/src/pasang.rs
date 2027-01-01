@@ -151,60 +151,10 @@ pub fn jalankan(
         });
     }
 
-    // 1. Siapkan folder tujuan
     maju(&mut n, total, lapor, "Menyiapkan folder tujuan...");
-    fs::create_dir_all(rencana.bin()).map_err(|e| format!("Gagal membuat folder bin: {}", e))?;
-    fs::create_dir_all(rencana.tujuan.join("assets"))
-        .map_err(|e| format!("Gagal membuat assets: {}", e))?;
-    fs::create_dir_all(rencana.tujuan.join("docs"))
-        .map_err(|e| format!("Gagal membuat docs: {}", e))?;
-    fs::create_dir_all(rencana.tujuan.join("extensions"))
-        .map_err(|e| format!("Gagal membuat extensions: {}", e))?;
-
-    // 2. Tulis berkas program
     maju(&mut n, total, lapor, "Menyalin evernight.exe...");
-    fs::write(rencana.exe(), payload.evernight_exe)
-        .map_err(|e| format!("Gagal menulis evernight.exe: {}", e))?;
-
+    let vsix_path = salin_payload(&rencana.tujuan, payload)?;
     maju(&mut n, total, lapor, "Menyalin aset & dokumentasi...");
-    fs::write(
-        rencana.tujuan.join("assets").join("icon.ico"),
-        payload.icon_ico,
-    )
-    .map_err(|e| format!("Gagal menulis icon.ico: {}", e))?;
-    fs::write(
-        rencana.tujuan.join("assets").join("logo.png"),
-        payload.logo_png,
-    )
-    .map_err(|e| format!("Gagal menulis logo.png: {}", e))?;
-    fs::write(
-        rencana.tujuan.join("docs").join("PANDUAN.txt"),
-        payload.panduan,
-    )
-    .map_err(|e| format!("Gagal menulis PANDUAN.txt: {}", e))?;
-    fs::write(rencana.tujuan.join("LICENSE"), payload.lisensi)
-        .map_err(|e| format!("Gagal menulis LICENSE: {}", e))?;
-
-    let vsix_nama = format!("evernight-language-{}.vsix", VERSI);
-    let vsix_path = rencana
-        .tujuan
-        .join("extensions")
-        .join(vsix_nama);
-    fs::write(&vsix_path, payload.vsix).map_err(|e| format!("Gagal menulis .vsix: {}", e))?;
-
-    // Salin kill.cmd & kill.ps1 ke bin/ agar perintah `kill evernight system`
-    // bisa dijalankan dari mana saja (bin/ sudah di PATH).
-    fs::write(rencana.bin().join("kill.cmd"), payload.kill_cmd)
-        .map_err(|e| format!("Gagal menulis kill.cmd: {}", e))?;
-    fs::write(rencana.bin().join("kill.ps1"), payload.kill_ps1)
-        .map_err(|e| format!("Gagal menulis kill.ps1: {}", e))?;
-
-    // Salin update.cmd & update.ps1 ke bin/ agar perintah
-    // `update evernight system` bisa dijalankan dari mana saja.
-    fs::write(rencana.bin().join("update.cmd"), payload.update_cmd)
-        .map_err(|e| format!("Gagal menulis update.cmd: {}", e))?;
-    fs::write(rencana.bin().join("update.ps1"), payload.update_ps1)
-        .map_err(|e| format!("Gagal menulis update.ps1: {}", e))?;
 
     // Salin installer ini sendiri sebagai `uninstall.exe` di folder instalasi.
     // Pola standar installer: entri "Apps & Features" tetap berfungsi walau
@@ -616,7 +566,10 @@ fn hapus_pintasan() {
         .join("Start Menu")
         .join("Programs")
         .join(NAMA_PRODUK);
-    let _ = fs::remove_dir_all(dir);
+    if !menu.is_empty() && direktori_biasa(&dir) {
+        let _ = fs::remove_file(dir.join(format!("{NAMA_PRODUK}.lnk")));
+        let _ = fs::remove_dir(dir);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -707,10 +660,11 @@ fn hitung_ukuran(dir: &Path) -> u64 {
 /// Bila `hapus_ekstensi` true, copot juga ekstensi editor dari semua editor
 /// yang terdeteksi. Bila false, pertahankan ekstensi.
 pub fn copot(hapus_ekstensi: bool, lapor: &mut dyn FnMut(Pesan)) -> Result<(), String> {
-    let tujuan = baca_install_location().unwrap_or_else(|| {
-        let lokal = std::env::var("LOCALAPPDATA").unwrap_or_default();
-        Path::new(&lokal).join("Programs").join("Evernight")
-    });
+    let (tujuan, per_mesin) = baca_install_location()
+        .ok_or("Lokasi instalasi tidak ditemukan di registri")?;
+    if tujuan.exists() && !direktori_biasa(&tujuan) {
+        return Err("Lokasi instalasi tidak valid".into());
+    }
 
     lapor(Pesan::Langkah {
         persen: 0.2,
@@ -723,8 +677,7 @@ pub fn copot(hapus_ekstensi: bool, lapor: &mut dyn FnMut(Pesan)) -> Result<(), S
         teks: "Mencabut PATH...".to_string(),
     });
     let bin = tujuan.join("bin").to_string_lossy().to_string();
-    let _ = hapus_path(&bin, false);
-    let _ = hapus_path(&bin, true);
+    let _ = hapus_path(&bin, per_mesin);
 
     if hapus_ekstensi {
         lapor(Pesan::Langkah {
@@ -742,8 +695,7 @@ pub fn copot(hapus_ekstensi: bool, lapor: &mut dyn FnMut(Pesan)) -> Result<(), S
         persen: 0.8,
         teks: "Menghapus registri...".to_string(),
     });
-    let _ = reg_delete(&kunci_uninstall(false));
-    let _ = reg_delete(&kunci_uninstall(true));
+    // Keep the uninstall entry until payload removal succeeds.
 
     // Hapus function `kill` dari $PROFILE PowerShell.
     hapus_kill_ps1();
@@ -753,116 +705,132 @@ pub fn copot(hapus_ekstensi: bool, lapor: &mut dyn FnMut(Pesan)) -> Result<(), S
         teks: "Menghapus berkas program...".to_string(),
     });
     if tujuan.exists() {
-        // Hapus semua ISI folder selagi kita masih berjalan. Folder itu sendiri
-        // belum bisa dihapus bila `uninstall.exe` berada di dalamnya, karena
-        // Windows mengunci executable yang sedang berjalan.
-        let diri = std::env::current_exe().ok();
-        hapus_isi(&tujuan, diri.as_deref());
-
-        // Bila folder sudah kosong (kita dijalankan dari tempat lain), selesai.
-        if fs::remove_dir(&tujuan).is_err() {
-            // Sisakan folder + diri sendiri, lalu jadwalkan pembersihan setelah
-            // proses ini keluar (cmd menunggu PID kita lalu `rmdir /S /Q`).
-            if !jadwalkan_hapus_diri(&tujuan) {
-                return Err("Gagal menjadwalkan penghapusan folder".to_string());
+        hapus_payload(&tujuan, &crate::muat_payload())?;
+        let uninstaller = tujuan.join("uninstall.exe");
+        if let Ok(diri) = std::env::current_exe() {
+            if berkas_biasa(&uninstaller) && uninstaller.canonicalize().is_ok_and(|u| diri.canonicalize().is_ok_and(|d| d == u))
+            {
+                jadwalkan_hapus_diri(&diri)?;
+            } else if berkas_biasa(&uninstaller) && fs::read(&diri).is_ok_and(|data| sama(&uninstaller, &data)) {
+                fs::remove_file(&uninstaller).map_err(|e| e.to_string())?;
             }
         }
+        let _ = fs::remove_dir(&tujuan); // Only if empty.
     }
+    reg_delete(&kunci_uninstall(per_mesin))
+}
 
+const SUBDIR: [&str; 4] = ["bin", "assets", "docs", "extensions"];
+
+fn daftar_payload(payload: &Payload) -> Vec<(String, &'static [u8])> {
+    vec![
+        ("bin/evernight.exe".into(), payload.evernight_exe),
+        ("bin/kill.cmd".into(), payload.kill_cmd),
+        ("bin/kill.ps1".into(), payload.kill_ps1),
+        ("bin/update.cmd".into(), payload.update_cmd),
+        ("bin/update.ps1".into(), payload.update_ps1),
+        ("assets/icon.ico".into(), payload.icon_ico),
+        ("assets/logo.png".into(), payload.logo_png),
+        ("docs/PANDUAN.txt".into(), payload.panduan),
+        ("LICENSE".into(), payload.lisensi),
+        (format!("extensions/evernight-language-{VERSI}.vsix"), payload.vsix),
+    ]
+}
+
+fn biasa(path: &Path, dir: bool) -> bool {
+    let Ok(meta) = path.symlink_metadata() else { return false };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 { return false; } // reparse point
+    }
+    if dir { meta.is_dir() } else { meta.is_file() }
+}
+fn direktori_biasa(path: &Path) -> bool { biasa(path, true) }
+fn berkas_biasa(path: &Path) -> bool { biasa(path, false) }
+
+fn sama(path: &Path, expected: &[u8]) -> bool {
+    path.metadata().is_ok_and(|m| m.len() == expected.len() as u64)
+        && fs::read(path).is_ok_and(|data| data == expected)
+}
+
+fn salin_payload(dir: &Path, payload: &Payload) -> Result<PathBuf, String> {
+    for name in std::iter::once("").chain(SUBDIR) {
+        let path = dir.join(name);
+        fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !direktori_biasa(&path) {
+            return Err(format!("Folder tidak valid: {}",path.display()));
+        }
+    }
+    for (name, data) in daftar_payload(payload) {
+        let path = dir.join(name);
+        if path.symlink_metadata().is_ok() && !berkas_biasa(&path) {
+            return Err(format!("Berkas tidak valid: {}",path.display()));
+        }
+        fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(dir.join(format!("extensions/evernight-language-{VERSI}.vsix")))
+}
+
+fn hapus_payload(dir: &Path, payload: &Payload) -> Result<(), String> {
+    if !direktori_biasa(dir) { return Err("Folder instalasi tidak valid".into()); }
+    for (name, data) in daftar_payload(payload) {
+        let path = dir.join(name);
+        if path.parent().is_some_and(direktori_biasa) && berkas_biasa(&path) && sama(&path, data) {
+            fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    for sub in SUBDIR {
+        let path = dir.join(sub);
+        if direktori_biasa(&path) { let _ = fs::remove_dir(path); }
+    }
     Ok(())
 }
 
-/// Hapus seluruh isi `dir`, kecuali berkas `kecuali` (diri sendiri) bila ada.
-fn hapus_isi(dir: &Path, kecuali: Option<&Path>) {
-    let kecuali = kecuali.and_then(|p| p.canonicalize().ok());
-    let isi = match fs::read_dir(dir) {
-        Ok(i) => i,
-        Err(_) => return,
-    };
-    for entri in isi.flatten() {
-        let path = entri.path();
-        if let Some(k) = &kecuali {
-            if path.canonicalize().ok().as_ref() == Some(k) {
-                continue; // jangan hapus diri sendiri
+// Remove only the running uninstaller, never a tree. Pass paths as data.
+fn jadwalkan_hapus_diri(exe: &Path) -> Result<(), String> {
+    let mut cmd = Command::new("powershell.exe");
+    cmd.current_dir(std::env::temp_dir())
+        .env("EVE_SETUP_PID", std::process::id().to_string())
+        .env("EVE_SETUP_FILE", exe)
+        .args(["-NoProfile", "-NonInteractive", "-Command", r#"
+            $ErrorActionPreference = 'Stop'
+            $f = $env:EVE_SETUP_FILE
+            if ([IO.Path]::GetFileName($f) -ne 'uninstall.exe') { exit 1 }
+            $hash = (Get-FileHash -LiteralPath $f).Hash
+            Wait-Process -Id $env:EVE_SETUP_PID -Timeout 300 -ErrorAction SilentlyContinue
+            if ((Get-FileHash -LiteralPath $f).Hash -eq $hash) {
+                [IO.File]::Delete($f)
+                [IO.Directory]::Delete([IO.Path]::GetDirectoryName($f), $false)
             }
-        }
-        if path.is_dir() {
-            let _ = fs::remove_dir_all(&path);
-        } else {
-            let _ = fs::remove_file(&path);
-        }
-    }
-}
-
-/// Jadwalkan penghapusan folder sendiri setelah proses ini keluar.
-///
-/// Trik standar Windows: jalankan proses `cmd` yang langsung `rmdir` sambil
-/// menunggu proses kita benar-benar berhenti (`taskkill` pada PID sendiri
-/// akan gagal dengan sendirinya, jadi cukup menunggu lewat perulangan).
-///
-/// Dua tahap: (1) `move` folder ke nama sementara agar kunci berkas lepas,
-/// lalu (2) hapus. Bila tahap 1 gagal (folder masih terkunci), dicoba hanya
-/// dengan jeda lebih lama.
-fn jadwalkan_hapus_diri(dir: &Path) -> bool {
-    let dir_s = dir.to_string_lossy().replace('"', "");
-    let parent = dir
-        .parent()
-        .map(|p| p.to_string_lossy().replace('"', ""))
-        .unwrap_or_default();
-    let nama = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Evernight".to_string());
-    let sementara = format!("{}\\~{}.hapus", parent, nama);
-
-    // Perintah dijalankan oleh cmd tersembunyi: tunggu 3 detik (proses kita
-    // selesai & handle dilepas), lalu pindahkan & hapus.
-    let perintah = format!(
-        "timeout /t 3 /nobreak >nul & \
-         if exist \"{dir}\" rmdir /S /Q \"{dir}\" & \
-         if exist \"{dir}\" ( move /Y \"{dir}\" \"{tmp}\" >nul 2>&1 & rmdir /S /Q \"{tmp}\" )",
-        dir = dir_s,
-        tmp = sementara
-    );
-
-    let skrip = format!(
-        "Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/C','{}'",
-        perintah.replace('\'', "''")
-    );
-    powershell(&skrip).is_ok()
+        "#]);
+    tanpa_jendela(&mut cmd).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Lokasi pemasangan yang tercatat (dari registri, atau default per-user).
 pub fn baca_tujuan_terpasang() -> Option<PathBuf> {
-    if let Some(p) = baca_install_location() {
+    if let Some((p, _)) = baca_install_location() {
         return Some(p);
     }
     Some(Rencana::tujuan_default(false))
 }
 
 /// Baca lokasi pemasangan dari registri uninstall.
-fn baca_install_location() -> Option<PathBuf> {
-    let keluaran = reg_query(KUNCI_UNINSTALL, "InstallLocation").ok()?;
-    let baris = keluaran.lines().find(|l| l.contains("InstallLocation"))?;
-    let nilai = baris.split("REG_SZ").nth(1)?.trim().to_string();
-    if nilai.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(nilai))
+fn baca_install_location() -> Option<(PathBuf, bool)> {
+    let diri = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let mut found = None;
+    for machine in [false, true] {
+        let Ok(output) = reg_query(&kunci_uninstall(machine), "InstallLocation") else { continue };
+        let Some((_, raw)) = output.lines().find(|l| l.contains("InstallLocation"))
+            .and_then(|line| line.split_once("REG_SZ")) else { continue };
+        let dir = PathBuf::from(raw.trim());
+        if !dir.is_absolute() || dir.parent().is_none() { continue; }
+        if dir.join("uninstall.exe").canonicalize().is_ok_and(|u| u == diri) {
+            return Some((dir, machine));
+        }
+        found.get_or_insert((dir, machine));
     }
-}
-
-/// Jadwalkan penghapusan folder saat reboot (untuk berkas terkunci).
-#[allow(dead_code)]
-fn jadwalkan_hapus(dir: &Path) -> Result<(), String> {
-    let dir = dir.to_string_lossy().replace('\'', "''");
-    powershell(&format!(
-        "New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager' \
-         -Name 'PendingFileRenameOperations' -PropertyType MultiString -Force \
-         -Value @('\\??\\{dir}') -ErrorAction SilentlyContinue | Out-Null",
-        dir = dir
-    ))
-    .map(|_| ())
+    found
 }
 
 // ---------------------------------------------------------------------------
@@ -979,6 +947,31 @@ pub fn jalankan_ulang_elevasi(argumen: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pemasangan_dan_copot_menjaga_data_pengguna() {
+        let root = std::env::temp_dir().join(format!("evernight-setup-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let payload = crate::muat_payload();
+        let vsix = salin_payload(&root, &payload).unwrap();
+        assert!(sama(&vsix, payload.vsix));
+        for (name, data) in daftar_payload(&payload) {
+            assert!(sama(&root.join(name), data));
+        }
+        let note = root.join("bin/proyek.eve");
+        let guide = root.join("docs/PANDUAN.txt");
+        fs::write(&note, "cetak(42)").unwrap();
+        fs::write(&guide, "catatan pribadi").unwrap();
+        hapus_payload(&root, &payload).unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap(), "cetak(42)");
+        assert_eq!(fs::read_to_string(&guide).unwrap(), "catatan pribadi");
+        assert!(!vsix.exists() && !root.join("bin/evernight.exe").exists());
+        fs::remove_file(note).unwrap();
+        fs::remove_file(guide).unwrap();
+        fs::remove_dir(root.join("docs")).unwrap();
+        fs::remove_dir(root.join("bin")).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn tujuan_default_per_user_berada_di_localappdata() {
