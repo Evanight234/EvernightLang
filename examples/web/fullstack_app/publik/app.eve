@@ -80,6 +80,10 @@ fungsi mulai_catatan_app() {
                 }).lalu(fungsi(res) {
                     jika res.ok {
                         variabel m = res.json()
+                        jika m.versi != "catatan-knn-1" atau m.aksi != aksi atau m.referensi != referensi atau (m.label dalam ["Tugas", "Referensi"]) == salah {
+                            pesan.atur("Saran tidak tersedia")
+                            kembali
+                        }
                         pesan.atur(f"{m.label} · {m.versi} · aksi {aksi}, referensi {referensi}")
                     } lainnya { pesan.atur("Saran tidak tersedia") }
                 }).tangkap (fungsi(err) {

@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import gzip
 import json
+import urllib.error
 import urllib.request
 import hashlib
 import shutil
@@ -13,7 +14,7 @@ import time
 
 
 @contextmanager
-def fixture(exe, load=False, database=None):
+def fixture(exe, load=False, database=None, *, expose_dist=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         app = root / "app"
@@ -55,7 +56,8 @@ def fixture(exe, load=False, database=None):
                     raise RuntimeError("Server stopped")
                 ready = app / "port.txt"
                 if ready.exists() and ready.read_text().strip().isdigit():
-                    yield "http://127.0.0.1:" + ready.read_text().strip()
+                    address = "http://127.0.0.1:" + ready.read_text().strip()
+                    yield (address, app / "dist") if expose_dist else address
                     return
                 time.sleep(.05)
             raise TimeoutError("Server did not become ready")
@@ -82,6 +84,9 @@ def inference(exe, url):
         subprocess.run([exe, "latih.eve"], cwd=root, check=True, timeout=10)
         cli = json.loads(subprocess.check_output([exe, "inferensi.eve", "--", "--uji"], cwd=root, timeout=10))
         assert cli == {"versi":"catatan-knn-1","label":"Tugas","aksi":1,"referensi":0}
+        matrix = json.loads(subprocess.check_output(
+            [exe, "inferensi.eve", "--", "--uji-semua"], cwd=root, timeout=10))
+        assert len(matrix) == 9 and matrix[3] == cli
         proc = subprocess.Popen([exe, "inferensi.eve"], cwd=root, stdout=subprocess.DEVNULL)
         try:
             for _ in range(200):
@@ -90,8 +95,20 @@ def inference(exe, url):
                 ready = root / "port.txt"
                 if ready.exists() and ready.read_text().strip().isdigit():
                     base = "http://127.0.0.1:" + ready.read_text().strip()
-                    with urllib.request.urlopen(base + "/prediksi/1/0", timeout=5) as r:
-                        assert json.load(r) == cli
+                    for index, expected in enumerate(matrix):
+                        a, b = divmod(index, 3)
+                        assert expected["versi"] == cli["versi"]
+                        assert expected["label"] in ("Tugas", "Referensi")
+                        assert (expected["aksi"], expected["referensi"]) == (a, b)
+                        with urllib.request.urlopen(f"{base}/prediksi/{a}/{b}", timeout=5) as r:
+                            assert json.load(r) == expected
+                    for features in ("3/0", "0/-1", "1/1.5", "kata/2"):
+                        try:
+                            with urllib.request.urlopen(base + "/prediksi/" + features, timeout=5):
+                                raise AssertionError("Invalid features accepted: " + features)
+                        except urllib.error.HTTPError as err:
+                            with err:
+                                assert err.code == 400 and "galat" in json.load(err)
                     yield base
                     return
                 time.sleep(.05)
@@ -135,6 +152,18 @@ def test_browser(engine, url, exe):
             suggest = cards.last.get_by_role("button", name="Saran lokal")
             suggest.press("Enter")
             expect(cards.last).to_contain_text("Tugas · catatan-knn-1")
+        # A successful HTTP response is not necessarily a compatible prediction.
+        pattern = "http://127.0.0.1:8081/prediksi/**"
+        for patch in ({"versi": "catatan-knn-2"}, {"aksi": 0}, {"referensi": 1},
+                      {"label": "Asing"}):
+            invalid = {"versi": "catatan-knn-1", "aksi": 1, "referensi": 0,
+                       "label": "Tugas", **patch}
+            def mismatch(route):
+                route.fulfill(json=invalid, headers={"Access-Control-Allow-Origin": url})
+            page.route(pattern, mismatch, times=1)
+            with page.expect_response(lambda r: r.url.endswith("/prediksi/1/0") and r.ok):
+                suggest.press("Enter")
+            expect(cards.last).to_contain_text("Saran tidak tersedia")
         suggest.press("Enter")
         expect(cards.last).to_contain_text("Saran tidak tersedia")
         cards.last.get_by_role("button", name="Hapus").press("Enter")

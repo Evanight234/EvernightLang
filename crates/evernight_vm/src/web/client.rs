@@ -1,4 +1,4 @@
-//! Klien HTTP/1.1 sinkron murni stdlib (zero-dependency) untuk modul `web`.
+//! Klien HTTP/1.1 sinkron (stdlib; HTTPS opsional via native-tls) untuk modul `web`.
 //!
 //! Mendukung permintaan `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD`, pembacaan
 //! `Content-Length`, `Transfer-Encoding: chunked`, timeout koneksi/baca-tulis,
@@ -9,32 +9,47 @@ use super::http::{
     RawHttpResponse, DEFAULT_MAX_BODY_BYTES,
 };
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 const MAKS_ALIHAN: usize = 5;
 
 struct ParsedUrl {
+    https: bool,
     host: String,
     port: u16,
     target: String,
 }
 
+impl ParsedUrl {
+    fn authority(&self) -> String {
+        let mut authority = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        if self.port != if self.https { 443 } else { 80 } {
+            authority.push_str(&format!(":{}", self.port));
+        }
+        authority
+    }
+}
+
 fn parse_http_url(url: &str) -> Result<ParsedUrl, String> {
     let trimmed = url.trim();
     validasi_header_aman(trimmed)?;
-    if trimmed.starts_with("https://") {
-        return Err(
-            "Protokol 'https://' belum didukung pada klien HTTP bawaan nol-dependensi; gunakan 'http://' atau reverse proxy TLS"
-                .to_string(),
-        );
+    let https = trimmed.starts_with("https://");
+    if https && !cfg!(feature = "https") {
+        return Err("Protokol 'https://' memerlukan fitur Cargo 'https'".to_string());
     }
+    let default_port = if https { 443 } else { 80 };
+    let scheme = if https { "https://" } else { "http://" };
     let rest = trimmed
-        .strip_prefix("http://")
-        .ok_or_else(|| format!("URL '{}' harus diawali skema 'http://' yang valid", trimmed))?;
+        .strip_prefix(scheme)
+        .ok_or_else(|| "URL harus diawali skema 'http://' atau 'https://'".to_string())?;
     if rest.is_empty() {
-        return Err("URL tidak memiliki nama host".to_string());
+        return Err(format!("URL {scheme} tidak memiliki nama host"));
     }
 
     let (authority, target) = match rest.find(['/', '?']) {
@@ -51,7 +66,10 @@ fn parse_http_url(url: &str) -> Result<ParsedUrl, String> {
         None => (rest, "/".to_string()),
     };
 
-    if authority.is_empty() || authority.chars().any(|c| c.is_whitespace()) {
+    if authority.is_empty()
+        || authority.contains(['@', '#', '\\'])
+        || authority.chars().any(|c| c.is_whitespace())
+    {
         return Err(format!("Otoritas URL tidak valid: '{}'", authority));
     }
 
@@ -62,7 +80,7 @@ fn parse_http_url(url: &str) -> Result<ParsedUrl, String> {
         let h = authority[1..end_bracket].to_string();
         let after = &authority[end_bracket + 1..];
         let p = if after.is_empty() {
-            80
+            default_port
         } else if let Some(ps) = after.strip_prefix(':') {
             ps.parse::<u16>()
                 .map_err(|_| format!("Port tidak valid pada URL '{}'", url))?
@@ -76,14 +94,19 @@ fn parse_http_url(url: &str) -> Result<ParsedUrl, String> {
             .map_err(|_| format!("Port tidak valid pada URL '{}'", url))?;
         (h.to_string(), p)
     } else {
-        (authority.to_string(), 80)
+        (authority.to_string(), default_port)
     };
 
     if host.is_empty() {
         return Err(format!("Host kosong pada URL '{}'", url));
     }
 
-    Ok(ParsedUrl { host, port, target })
+    Ok(ParsedUrl {
+        https,
+        host,
+        port,
+        target,
+    })
 }
 
 fn selesaikan_url_alihan(current_url: &ParsedUrl, location: &str) -> Result<String, String> {
@@ -92,18 +115,13 @@ fn selesaikan_url_alihan(current_url: &ParsedUrl, location: &str) -> Result<Stri
     if loc.starts_with("http://") || loc.starts_with("https://") {
         return Ok(loc.to_string());
     }
-    let port_suffix = if current_url.port == 80 {
-        String::new()
-    } else {
-        format!(":{}", current_url.port)
-    };
-    let host_part = if current_url.host.contains(':') {
-        format!("[{}]", current_url.host)
-    } else {
-        current_url.host.clone()
-    };
+    let scheme = if current_url.https { "https" } else { "http" };
+    if loc.starts_with("//") {
+        return Ok(format!("{scheme}:{loc}"));
+    }
+    let origin = format!("{scheme}://{}", current_url.authority());
     if loc.starts_with('/') {
-        Ok(format!("http://{}{}{}", host_part, port_suffix, loc))
+        Ok(format!("{origin}{loc}"))
     } else {
         let base_dir = match current_url
             .target
@@ -115,10 +133,7 @@ fn selesaikan_url_alihan(current_url: &ParsedUrl, location: &str) -> Result<Stri
             Some(pos) => &current_url.target[..=pos],
             None => "/",
         };
-        Ok(format!(
-            "http://{}{}{}{}",
-            host_part, port_suffix, base_dir, loc
-        ))
+        Ok(format!("{origin}{base_dir}{loc}"))
     }
 }
 
@@ -140,12 +155,12 @@ pub fn kirim_permintaan_http(
         validasi_header_aman(v)?;
     }
 
-    let mut cur_url = url.to_string();
+    let mut parsed = parse_http_url(url)?;
+    let mut kepala = kepala;
     let mut cur_isi = isi;
     let mut hop = 0usize;
 
     loop {
-        let parsed = parse_http_url(&cur_url)?;
         let (resp, cookies) = kirim_satu_hop(&cur_metode, &parsed, &kepala, &cur_isi, timeout_ms)?;
 
         if ikuti_alihan && matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
@@ -164,7 +179,21 @@ pub fn kirim_permintaan_http(
                     cur_metode = "GET".to_string();
                     cur_isi.clear();
                 }
-                cur_url = next_url;
+                let next = parse_http_url(&next_url)?;
+                if parsed.https && !next.https {
+                    return Err("Pengalihan HTTPS ke HTTP ditolak".to_string());
+                }
+                if parsed.https != next.https
+                    || parsed.port != next.port
+                    || !parsed.host.eq_ignore_ascii_case(&next.host)
+                {
+                    // Never replay a caller's credentials or request body on another origin.
+                    if !cur_isi.is_empty() {
+                        return Err("Pengalihan isi ke origin lain ditolak".to_string());
+                    }
+                    kepala.clear();
+                }
+                parsed = next;
                 continue;
             }
         }
@@ -193,18 +222,35 @@ fn kirim_satu_hop(
         .next()
         .ok_or_else(|| format!("Alamat host '{}' tidak ditemukan", addr_str))?;
 
-    let mut stream = TcpStream::connect_timeout(&addr, dur)
+    let stream = TcpStream::connect_timeout(&addr, dur)
         .map_err(|e| format!("Gagal terhubung ke '{}': {}", addr_str, e))?;
-    let _ = stream.set_read_timeout(Some(dur));
-    let _ = stream.set_write_timeout(Some(dur));
+    stream
+        .set_read_timeout(Some(dur))
+        .and_then(|()| stream.set_write_timeout(Some(dur)))
+        .map_err(|e| format!("Gagal mengatur timeout: {e}"))?;
 
-    let host_header = if parsed.port == 80 {
-        parsed.host.clone()
-    } else if parsed.host.contains(':') {
-        format!("[{}]:{}", parsed.host, parsed.port)
-    } else {
-        format!("{}:{}", parsed.host, parsed.port)
-    };
+    #[cfg(feature = "https")]
+    if parsed.https {
+        let connector = native_tls::TlsConnector::builder()
+            .min_protocol_version(Some(native_tls::Protocol::Tlsv12))
+            .build()
+            .map_err(|e| format!("Gagal menyiapkan TLS: {e}"))?;
+        let secured = connector
+            .connect(&parsed.host, stream)
+            .map_err(|e| format!("Sambungan https:// gagal: {e}"))?;
+        return pertukaran(secured, metode, parsed, kepala, isi);
+    }
+    pertukaran(stream, metode, parsed, kepala, isi)
+}
+
+fn pertukaran(
+    mut stream: impl Read + Write,
+    metode: &str,
+    parsed: &ParsedUrl,
+    kepala: &[(String, String)],
+    isi: &[u8],
+) -> Result<(RawHttpResponse, HashMap<String, String>), String> {
+    let host_header = parsed.authority();
 
     let mut req_buf = String::with_capacity(256);
     req_buf.push_str(&format!("{} {} HTTP/1.1\r\n", metode, parsed.target));
@@ -306,4 +352,37 @@ fn kirim_satu_hop(
         },
         cookie_map,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(feature = "https"))]
+    #[test]
+    fn default_https_ditolak_sebelum_dns() {
+        assert!(parse_http_url("https://contoh.invalid").is_err());
+    }
+
+    #[cfg(feature = "https")]
+    #[test]
+    fn alihan_tls_mempertahankan_origin() {
+        let url = parse_http_url("https://example.org/a/b").unwrap();
+        assert_eq!(url.port, 443);
+        assert_eq!(url.authority(), "example.org");
+        assert_eq!(
+            selesaikan_url_alihan(&url, "c").unwrap(),
+            "https://example.org/a/c"
+        );
+        assert_eq!(
+            selesaikan_url_alihan(&url, "//test.example/s").unwrap(),
+            "https://test.example/s"
+        );
+        let local = parse_http_url("https://[::1]:8443/api").unwrap();
+        assert_eq!(
+            selesaikan_url_alihan(&local, "/").unwrap(),
+            "https://[::1]:8443/"
+        );
+        assert!(parse_http_url("https://user@example.org/").is_err());
+    }
 }

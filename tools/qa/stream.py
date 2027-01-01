@@ -1,6 +1,8 @@
 """Binary transfer, HEAD, zero-length files, and overlapping clients."""
 import hashlib
 import sys
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from pathlib import Path
@@ -31,7 +33,27 @@ def transfer(url, method="GET", empty=False):
         c.close()
 
 
-with fixture(Path(sys.argv[1]).resolve(), load=True) as url:
+with fixture(Path(sys.argv[1]).resolve(), load=True, expose_dist=True) as (url, dist):
+    # The worker must not cache handles or bytes across requests.
+    with urllib.request.urlopen(url + "/fixture.txt", timeout=10) as res:
+        assert res.read() == b"x"*65536
+    file = dist / "fixture.txt"
+    file.write_bytes(b"revision")
+    with urllib.request.urlopen(url + "/fixture.txt", timeout=10) as res:
+        assert res.read() == b"revision"
+    file.unlink()
+    if sys.platform != "win32":
+        # A replaced symlink must not escape the static root.
+        outside = dist.parent / "private.txt"
+        outside.write_bytes(b"private")
+        file.symlink_to(outside)
+        try:
+            urllib.request.urlopen(url + "/fixture.txt", timeout=10)
+        except urllib.error.HTTPError as e:
+            assert e.code == 403, e.code
+            e.close()
+        else:
+            raise AssertionError("outside file was served")
     transfer(url, "HEAD")
     transfer(url, empty=True)
     with ThreadPoolExecutor(4) as pool:

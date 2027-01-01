@@ -22,17 +22,27 @@ fungsi prediksi(a, b) {
     kembali {"label": label, "versi": data.versi, "aksi": a, "referensi": b}
 }
 
-jika "--uji" dalam argumen() {
-    cetak(json.tulis(prediksi(1, 0)))
-} lainnya {
-    variabel app = web.aplikasi()
-    app.gunakan(web.cors({"asal": "http://127.0.0.1:8080"}))
-    app.get("/status", fungsi() { kembali {"versi": data.versi} })
-    app.get("/prediksi/:a/:b", fungsi(req, res) {
-        jika req.param.a dalam ["0", "1", "2"] dan req.param.b dalam ["0", "1", "2"] {
-            kembali prediksi(angka(req.param.a), angka(req.param.b))
+jika "--uji-semua" dalam argumen() {
+    variabel hasil_uji = []
+    untuk a dalam [0, 1, 2] {
+        untuk b dalam [0, 1, 2] {
+            hasil_uji.tambah(prediksi(a, b))
         }
-        kembali res.status(400).json({"galat": "Fitur harus 0, 1, atau 2"})
-    })
-    app.jalankan(8081, "127.0.0.1")
+    }
+    cetak(json.tulis(hasil_uji))
+} lainnya {
+    jika "--uji" dalam argumen() {
+        cetak(json.tulis(prediksi(1, 0)))
+    } lainnya {
+        variabel app = web.aplikasi()
+        app.gunakan(web.cors({"asal": "http://127.0.0.1:8080"}))
+        app.get("/status", fungsi() { kembali {"versi": data.versi} })
+        app.get("/prediksi/:a/:b", fungsi(req, res) {
+            jika req.param.a dalam ["0", "1", "2"] dan req.param.b dalam ["0", "1", "2"] {
+                kembali prediksi(angka(req.param.a), angka(req.param.b))
+            }
+            kembali res.status(400).json({"galat": "Fitur harus 0, 1, atau 2"})
+        })
+        app.jalankan(8081, "127.0.0.1")
+    }
 }

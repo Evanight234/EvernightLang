@@ -1224,7 +1224,7 @@ fn http_client_redirect_302_chunked_dan_https_tolak() {
         pastikan(r_chunk.isi == "Cepat!")
 
         coba {{
-            variabel _s = web.ambil_url("https://contoh.id")
+            variabel _s = web.ambil_url("{https_test}")
             kembali "GAGAL_https"
         }} tangkap(err) {{
             pastikan("https://" dalam err)
@@ -1232,6 +1232,11 @@ fn http_client_redirect_302_chunked_dan_https_tolak() {
         kembali "OK"
     "#,
         p = port,
+        https_test = if cfg!(feature = "https") {
+            "https://"
+        } else {
+            "https://contoh.id"
+        },
         cp = chunk_port
     ));
 

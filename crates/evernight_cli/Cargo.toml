@@ -17,5 +17,6 @@ evernight_lint = { path = "../evernight_lint" }
 evernight_web = { path = "../evernight_web" }
 
 [features]
+https = ["evernight_vm/https"]
 server-poll = ["evernight_vm/server-poll"]
 sqlite = ["evernight_vm/sqlite"]

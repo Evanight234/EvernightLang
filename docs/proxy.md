@@ -36,13 +36,10 @@ Autentikasi dan otorisasi tetap tanggung jawab aplikasi.
 
 ## Klien keluar
 
-Klien bawaan di crates/evernight_vm/src/web/client.rs menggunakan TcpStream
-dan menolak URL https://. Terminasi TLS masuk tidak mengubah perilaku itu.
-Jangan menurunkan koneksi keluar ke HTTP publik. Implementasi HTTPS tersendiri
-perlu memverifikasi rantai sertifikat dan nama host, menolak pengalihan dari
-HTTPS ke HTTP, serta tidak meneruskan kredensial ke origin lain.
+Build default tetap menolak URL https://. Aktifkan fitur Cargo https
+untuk klien TLS. Konfigurasi Nginx masuk terpisah dari klien keluar.
 
 CI Linux menjalankan python3 -B tools/qa/proxy.py target/debug/evernight
 dengan Nginx, OpenSSL dan curl. Port lokal dan sertifikat sekali pakai.
 Uji ini memeriksa jalur masuk, penolakan nama yang salah dan rantai tidak
-tepercaya oleh curl; bukan dukungan HTTPS pada klien bawaan Evernight.
+tepercaya oleh curl. Untuk HTTPS keluar, lihat [klien opsional](https-client.md).

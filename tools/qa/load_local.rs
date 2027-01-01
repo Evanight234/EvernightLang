@@ -75,6 +75,53 @@ fn main() {
             failed |= ms.len() != 512 || (path == "/qa" && clients == 32 && p(95) >= 100.);
         }
     }
+    // Mixed waves keep both workloads active, even if JSON finishes first.
+    let json = format!("{{\"data\":\"{}\"}}", "x".repeat(1013)).into_bytes();
+    let file = vec![b'x'; 65536];
+    let barrier = Barrier::new(64);
+    let mut times = [Vec::new(), Vec::new()];
+    thread::scope(|scope| {
+        let threads: Vec<_> = (0..64)
+            .map(|i| {
+                let (path, expected) = if i % 2 == 0 {
+                    ("/qa", &json)
+                } else {
+                    ("/fixture.txt", &file)
+                };
+                let gate = &barrier;
+                scope.spawn(move || {
+                    let mut samples = Vec::with_capacity(16);
+                    for _ in 0..16 {
+                        gate.wait();
+                        let now = Instant::now();
+                        if fetch(addr, path, expected).unwrap_or(false) {
+                            samples.push(now.elapsed().as_secs_f64() * 1000.);
+                        }
+                    }
+                    samples
+                })
+            })
+            .collect();
+        for (i, t) in threads.into_iter().enumerate() {
+            times[i % 2].extend(t.join().unwrap());
+        }
+    });
+    for (path, mut ms) in ["/qa", "/fixture.txt"].into_iter().zip(times) {
+        ms.sort_by(f64::total_cmp);
+        let p = |q: usize| {
+            ms.get((ms.len() * q).div_ceil(100).saturating_sub(1))
+                .copied()
+                .unwrap_or(f64::INFINITY)
+        };
+        println!(
+            "mixed {path} clients=32+32 ok={} errors={} p95={:.2} p99={:.2}",
+            ms.len(),
+            512 - ms.len(),
+            p(95),
+            p(99)
+        );
+        failed |= ms.len() != 512;
+    }
     if failed {
         std::process::exit(1)
     }

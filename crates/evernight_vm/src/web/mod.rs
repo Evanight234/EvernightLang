@@ -112,7 +112,7 @@ pub const WEB_METHOD_REQ_JSON: u16 = 693;
 pub const WEB_METHOD_REQ_FORM: u16 = 694;
 pub const WEB_METHOD_REQ_AMBIL_KEPALA: u16 = 695;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticMount {
     pub prefix: String,
     pub dir: String,

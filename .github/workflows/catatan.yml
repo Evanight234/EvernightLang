@@ -34,7 +34,8 @@ jobs:
         with:
           toolchain: 1.98.1
           components: clippy
-      - run: cargo build --locked --bin evernight --features sqlite,server-poll
-      - run: cargo test --locked -p evernight_vm --features server-poll,sqlite --test test_web_backend
+      - run: cargo build --locked --bin evernight --features sqlite,server-poll,https
+      - run: cargo test --locked -p evernight_vm --features server-poll,sqlite,https --lib --test test_web_backend
+      - run: python3 -B tools/qa/https_client.py target/debug/evernight
       - run: cargo clippy --locked --all-features --workspace --all-targets -- -D warnings
       - run: python3 -B tools/qa/sqlite_catatan.py target/debug/evernight

@@ -129,7 +129,36 @@ struct StaticFile {
     handle: fs::File,
     length: u64,
 }
-type Reply = (RawHttpResponse, Option<StaticFile>);
+// Only owned path data and a socket worker's request cross this boundary.
+// VM values, routing and middleware never leave the actor.
+struct Lookup {
+    req: RawHttpRequest,
+    root: std::path::PathBuf,
+    mounts: Vec<super::StaticMount>,
+}
+
+struct Prepared {
+    mounts: Vec<super::StaticMount>,
+    response: Option<RawHttpResponse>,
+    file: Option<StaticFile>,
+}
+
+enum Reply {
+    Resolve(Box<Lookup>),
+    Done(RawHttpResponse, Option<StaticFile>),
+}
+
+fn can_stream(app: &WebApp) -> bool {
+    app.global_middlewares.iter().all(|mw| {
+        matches!(
+            mw,
+            Value::MetodeAsli {
+                id: super::WEB_METHOD_MW_CORS,
+                ..
+            }
+        )
+    })
+}
 
 fn send_file(
     stream: &mut TcpStream,
@@ -161,6 +190,7 @@ struct HttpJob {
     until: Instant,
     req: RawHttpRequest,
     resp_tx: mpsc::SyncSender<Reply>,
+    prepared: Option<Box<Prepared>>,
 }
 
 #[derive(Clone)]
@@ -339,15 +369,39 @@ pub(super) fn jalankan_dengan_batas(
             Ok(job) => {
                 // Jangan jalankan mutasi jika pekerjaan sudah kedaluwarsa di antrean.
                 if Instant::now() >= job.until {
-                    let _ = job.resp_tx.try_send((timeout_response(), None));
+                    let _ = job.resp_tx.try_send(Reply::Done(timeout_response(), None));
                     continue;
                 }
+                let app = app_rc.borrow();
+                let matched = cocokkan_rute(&app.routes, &job.req.method, &job.req.raw_path);
+                if job.prepared.is_none()
+                    && !matches!(matched, HasilRute::Cocok { .. })
+                    && matches!(job.req.method.as_str(), "GET" | "HEAD")
+                    && !app.static_mounts.is_empty()
+                    && can_stream(&app)
+                {
+                    let _ = job.resp_tx.send(Reply::Resolve(Box::new(Lookup {
+                        req: job.req,
+                        root: vm.entry_dir().to_owned(),
+                        mounts: app.static_mounts.clone(),
+                    })));
+                    continue;
+                }
+                drop(app);
                 let mut file = None;
-                let resp = dispatch(vm, &app_rc, job.req, line, Some(&mut file));
+                let resp = dispatch(
+                    vm,
+                    &app_rc,
+                    job.req,
+                    line,
+                    matched,
+                    job.prepared,
+                    Some(&mut file),
+                );
                 if resp.status != 200 || !resp.body.is_empty() {
                     file = None;
                 }
-                let _ = job.resp_tx.send((resp, file));
+                let _ = job.resp_tx.send(Reply::Done(resp, file));
                 served += 1;
                 if let Some(maks) = cfg.max_requests {
                     if served >= maks {
@@ -423,27 +477,50 @@ fn tangani_koneksi_worker(
         }
     };
     let is_head = req.method == "HEAD";
-    let (resp_tx, resp_rx) = mpsc::sync_channel(1);
     let until = Instant::now() + deadlines.response;
-    let resp = if job_tx
-        .try_send(HttpJob {
-            req,
-            resp_tx,
-            until,
-        })
-        .is_err()
-    {
-        RawHttpResponse::text(503, "Server sibuk atau berhenti")
-    } else {
+    let mut req = req;
+    let mut prepared = None;
+    let resp = loop {
+        if Instant::now() >= until {
+            break timeout_response();
+        }
+        let (resp_tx, resp_rx) = mpsc::sync_channel(1);
+        if job_tx
+            .try_send(HttpJob {
+                req,
+                resp_tx,
+                until,
+                prepared,
+            })
+            .is_err()
+        {
+            break RawHttpResponse::text(503, "Server sibuk atau berhenti");
+        }
         match resp_rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok((r, Some(file))) => {
+            Ok(Reply::Resolve(plan)) => {
+                let Lookup {
+                    req: original,
+                    root,
+                    mounts,
+                } = *plan;
+                req = original;
+                let mut file = None;
+                let response =
+                    coba_static_mounts(&root, &mounts, &req.method, &req.path, Some(&mut file));
+                prepared = Some(Box::new(Prepared {
+                    mounts,
+                    response,
+                    file,
+                }));
+            }
+            Ok(Reply::Done(r, Some(file))) => {
                 let _ = send_file(&mut stream, &r, file, is_head);
                 return;
             }
-            Ok((r, None)) => r,
-            Err(mpsc::RecvTimeoutError::Timeout) => timeout_response(),
+            Ok(Reply::Done(r, None)) => break r,
+            Err(mpsc::RecvTimeoutError::Timeout) => break timeout_response(),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                RawHttpResponse::text(503, "Server berhenti")
+                break RawHttpResponse::text(503, "Server berhenti")
             }
         }
     };
@@ -477,7 +554,8 @@ pub fn proses_permintaan(
     raw_req: RawHttpRequest,
     line: usize,
 ) -> RawHttpResponse {
-    dispatch(vm, app_rc, raw_req, line, None)
+    let matched = cocokkan_rute(&app_rc.borrow().routes, &raw_req.method, &raw_req.raw_path);
+    dispatch(vm, app_rc, raw_req, line, matched, None, None)
 }
 
 fn dispatch(
@@ -485,38 +563,19 @@ fn dispatch(
     app_rc: &Rc<RefCell<WebApp>>,
     raw_req: RawHttpRequest,
     line: usize,
-    file: Option<&mut Option<StaticFile>>,
+    matched: HasilRute,
+    prepared: Option<Box<Prepared>>,
+    mut file: Option<&mut Option<StaticFile>>,
 ) -> RawHttpResponse {
-    let (routes_snapshot, global_mw, static_mounts, nf_handler, err_handler) = {
-        let app = app_rc.borrow();
-        (
-            app.routes.clone(),
-            app.global_middlewares.clone(),
-            app.static_mounts.clone(),
-            app.not_found_handler.clone(),
-            app.error_handler.clone(),
-        )
-    };
-
-    // Custom middleware may inspect or replace the body. Preserve its buffered API.
-    let mut file = file.filter(|_| {
-        global_mw.iter().all(|mw| {
-            matches!(
-                mw,
-                Value::MetodeAsli {
-                    id: super::WEB_METHOD_MW_CORS,
-                    ..
-                }
-            )
-        })
-    });
-    let (params, target) = match cocokkan_rute(&routes_snapshot, &raw_req.method, &raw_req.raw_path)
-    {
+    let app = app_rc.borrow();
+    let global_mw = app.global_middlewares.clone();
+    let err_handler = app.error_handler.clone();
+    let (params, target) = match matched {
         HasilRute::Cocok {
             indeks_rute,
             params,
         } => {
-            let r: &RuteWeb = &routes_snapshot[indeks_rute];
+            let r: &RuteWeb = &app.routes[indeks_rute];
             (
                 params,
                 MatchedTarget::Route {
@@ -525,45 +584,36 @@ fn dispatch(
                 },
             )
         }
-        HasilRute::MetodeTidakDiizinkan { diizinkan } => {
-            if let Some(static_resp) = coba_static_mounts(
-                vm,
-                &static_mounts,
-                &raw_req.method,
-                &raw_req.path,
-                file.as_deref_mut(),
-            ) {
-                (
-                    std::collections::HashMap::new(),
-                    MatchedTarget::Static(static_resp),
-                )
-            } else {
-                (
-                    std::collections::HashMap::new(),
-                    MatchedTarget::MethodNotAllowed(diizinkan),
-                )
-            }
-        }
-        HasilRute::TidakDitemukan => {
-            if let Some(static_resp) = coba_static_mounts(
-                vm,
-                &static_mounts,
-                &raw_req.method,
-                &raw_req.path,
-                file.as_deref_mut(),
-            ) {
-                (
-                    std::collections::HashMap::new(),
-                    MatchedTarget::Static(static_resp),
-                )
-            } else {
-                (
-                    std::collections::HashMap::new(),
-                    MatchedTarget::NotFound(nf_handler),
-                )
-            }
+        miss => {
+            // Recheck the current routes and mounts after worker I/O. Middleware
+            // that can inspect or replace a body retains the buffered path.
+            let mut stream_slot = file.as_deref_mut().filter(|_| can_stream(&app));
+            let response = match prepared {
+                Some(result) if result.mounts == app.static_mounts && stream_slot.is_some() => {
+                    if let Some(slot) = stream_slot.take() {
+                        *slot = result.file;
+                    }
+                    result.response
+                }
+                _ => coba_static_mounts(
+                    vm.entry_dir(),
+                    &app.static_mounts,
+                    &raw_req.method,
+                    &raw_req.path,
+                    stream_slot,
+                ),
+            };
+            let target = match (response, miss) {
+                (Some(resp), _) => MatchedTarget::Static(resp),
+                (_, HasilRute::MetodeTidakDiizinkan { diizinkan }) => {
+                    MatchedTarget::MethodNotAllowed(diizinkan)
+                }
+                _ => MatchedTarget::NotFound(app.not_found_handler.clone()),
+            };
+            (std::collections::HashMap::new(), target)
         }
     };
+    drop(app);
 
     let req_val = buat_kamus_req(&raw_req, params);
     let default_status = match &target {
@@ -772,7 +822,7 @@ fn salin_header_dari_default(default_res: &Value, dst: &mut RawHttpResponse) {
 }
 
 fn coba_static_mounts(
-    vm: &Vm,
+    root: &Path,
     mounts: &[super::StaticMount],
     metode: &str,
     req_path: &str,
@@ -799,7 +849,7 @@ fn coba_static_mounts(
             continue;
         };
 
-        if let Some(resp) = layani_berkas_statis(vm, &mount.dir, rel, file.as_deref_mut()) {
+        if let Some(resp) = layani_berkas_statis(root, &mount.dir, rel, file.as_deref_mut()) {
             return Some(resp);
         }
     }
@@ -808,7 +858,7 @@ fn coba_static_mounts(
 }
 
 fn layani_berkas_statis(
-    vm: &Vm,
+    root: &Path,
     dir_rel: &str,
     rel_path: &str,
     file: Option<&mut Option<StaticFile>>,
@@ -828,10 +878,12 @@ fn layani_berkas_statis(
         ));
     }
 
-    let Ok(base_dir) = vm.resolve_sandbox(dir_rel) else {
+    // Unlike writable paths, a static mount must already exist. Resolve
+    // both boundaries on every lookup, including after a symlink change.
+    let canon_base = root.join(dir_rel).canonicalize().ok()?;
+    if !canon_base.starts_with(root.canonicalize().ok()?) {
         return None;
-    };
-    let canon_base = base_dir;
+    }
 
     let mut target = canon_base.clone();
     for seg in clean_segments {
