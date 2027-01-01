@@ -799,15 +799,24 @@ fn jadwalkan_hapus_diri(exe: &Path) -> Result<(), String> {
             $ErrorActionPreference = 'Stop'
             $f = $env:EVE_SETUP_FILE
             if ([IO.Path]::GetFileName($f) -ne 'uninstall.exe') { exit 1 }
-            $hash = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
+            # PowerShell 7 callers may not expose Windows PowerShell modules.
+            function Digest([string]$path) {
+                $sha = [System.Security.Cryptography.SHA256]::Create()
+                try {
+                    $stream = [IO.File]::OpenRead($path)
+                    try { [Convert]::ToBase64String($sha.ComputeHash($stream)) }
+                    finally { $stream.Dispose() }
+                } finally { $sha.Dispose() }
+            }
+            $hash = Digest $f
             for ($i = 0; $i -lt 60; $i++) {
                 if (-not [IO.File]::Exists($f)) { exit 0 }
-                if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne $hash) { exit 1 }
+                if ((Digest $f) -ne $hash) { exit 1 }
                 try {
                     [IO.File]::Delete($f)
                     break
                 } catch {
-                    Start-Sleep -Milliseconds 250
+                    [Threading.Thread]::Sleep(250)
                 }
             }
             if ([IO.File]::Exists($f)) { exit 1 }
