@@ -36,6 +36,7 @@ def run(args, record):
     counts = Counter()
     hist = Counter()
     trends = []
+    gaps = []
 
     def traffic():
         while not stop.is_set():
@@ -50,6 +51,9 @@ def run(args, record):
                     result = str(response.status) if response.status != 200 else "invalid"
             except (HTTPException, OSError, ValueError) as exc:
                 result = type(exc).__name__
+                code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+                if code is not None:
+                    result += ":" + str(code)
             finally:
                 conn.close()
             ms = ceil((monotonic() - t) * 1000)
@@ -61,6 +65,7 @@ def run(args, record):
     def watch(phase, duration):
         start = monotonic()
         last = 0
+        previous = 0
         while True:
             for job in jobs:
                 if job.done():
@@ -74,6 +79,9 @@ def run(args, record):
                 current = counts.copy()
                 latency = hist.copy()
             elapsed = monotonic() - start
+            if elapsed - previous > 3 * args.interval:
+                gaps.append((phase, elapsed, elapsed - previous))
+            previous = elapsed
             record(event="sample", phase=phase, seconds=round(elapsed, 3), rss_mib=rss,
                    private_bytes=private, handles=handles, counts=current,
                    p95=percentile(latency, .95), p99=percentile(latency, .99))
@@ -116,7 +124,7 @@ def run(args, record):
         slope *= 3600 / 2**20
     ok = counts["ok"]
     p95 = percentile(hist, .95)
-    problems = []
+    problems = ["sampling gap"] if gaps else []
     if not ok or ok / sum(counts.values()) <= .999:
         problems.append("error rate")
     if args.clients == 32 and (not ok or p95 >= 100):
@@ -124,7 +132,7 @@ def run(args, record):
     if args.duration >= 3600 and (slope is None or slope > 1):
         problems.append("private memory trend requires review")
     record(event="end", counts=counts, p95=p95, p99=percentile(hist, .99),
-           private_mib_hour=slope if args.duration >= 3600 else None, problems=problems,
+           private_mib_hour=slope if args.duration >= 3600 else None, problems=problems, gaps=gaps,
            full_profile=args.duration >= 28800 and args.warmup >= 600 and args.cooldown >= 60
            and args.interval == 5 and args.clients == 32)
     if problems:

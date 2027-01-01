@@ -25,6 +25,19 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+// A short burst of descriptor or socket-buffer pressure need not stop the VM.
+// Bound retries so persistent failures still surface to the caller.
+fn accept_backoff(err: &io::Error, failures: u32) -> Option<Duration> {
+    let pressure = match err.raw_os_error() {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        Some(23 | 24 | 105) => true, // ENFILE, EMFILE, ENOBUFS
+        #[cfg(windows)]
+        Some(10024 | 10055) => true, // WSAEMFILE, WSAENOBUFS
+        _ => err.kind() == ErrorKind::OutOfMemory,
+    };
+    (pressure && failures < 8).then(|| Duration::from_millis(5 << failures.min(4)))
+}
+
 const WORKER_COUNT: usize = 8;
 
 const MAX_SOCKET_QUEUE: usize = 64;
@@ -240,11 +253,13 @@ pub(super) fn jalankan_dengan_batas(
     let listener_handle = thread::spawn(move || {
         let mut accepted = 0_u64;
         let mut rejected = 0_u64;
+        let mut pressure_failures = 0;
         while !listener_shutdown.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
                     #[cfg(feature = "server-poll")]
                     let stream = TcpStream::from(stream);
+                    pressure_failures = 0;
                     accepted += 1;
                     // Jangan tahan soket tanpa batas atau menghambat shutdown.
                     match accept_tx.try_send((stream, Instant::now())) {
@@ -257,6 +272,7 @@ pub(super) fn jalankan_dengan_batas(
                     }
                 }
                 Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
+                    pressure_failures = 0;
                     #[cfg(feature = "server-poll")]
                     if let Err(e) = poll.poll(&mut events, Some(Duration::from_millis(50))) {
                         if e.kind() != ErrorKind::Interrupted {
@@ -276,7 +292,13 @@ pub(super) fn jalankan_dengan_batas(
                 {
                     continue
                 }
-                Err(e) => return Err(e),
+                Err(e) => {
+                    let Some(delay) = accept_backoff(&e, pressure_failures) else {
+                        return Err(e);
+                    };
+                    pressure_failures += 1;
+                    thread::sleep(delay);
+                }
             }
         }
         Ok((accepted, rejected))
@@ -914,4 +936,30 @@ pub fn nilai_validasi_header(nama: &str, nilai: &str) -> Result<(), String> {
     validasi_header_aman(nama)?;
     validasi_header_aman(nilai)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod accept_tests {
+    use super::*;
+
+    #[test]
+    fn pressure_retries_are_bounded_and_do_not_hide_permanent_errors() {
+        let err = io::Error::from(ErrorKind::OutOfMemory);
+        let delays: Vec<_> = (0..10).filter_map(|n| accept_backoff(&err, n)).collect();
+        assert_eq!(delays.len(), 8);
+        assert_eq!(
+            delays.into_iter().sum::<Duration>(),
+            Duration::from_millis(395)
+        );
+        assert_eq!(
+            accept_backoff(&io::Error::from(ErrorKind::PermissionDenied), 0),
+            None
+        );
+        #[cfg(windows)]
+        let code = 10055;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let code = 24;
+        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+        assert!(accept_backoff(&io::Error::from_raw_os_error(code), 0).is_some());
+    }
 }

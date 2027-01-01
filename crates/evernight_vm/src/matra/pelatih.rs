@@ -6,6 +6,55 @@ use std::fs::File;
 use std::io::Write;
 use std::rc::Rc;
 
+// Buffer tetap milik satu pemanggilan latih, termasuk saat batch terakhir lebih kecil.
+fn isi_batch(batch: &mut MatraArray, sumber: &MatraArray, baris: &[usize]) {
+    let kolom = batch.bentuk[1];
+    batch.bentuk[0] = baris.len();
+    batch.data.clear();
+    for &i in baris {
+        let awal = i * kolom;
+        batch
+            .data
+            .extend_from_slice(&sumber.data[awal..awal + kolom]);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn isi_batch_setara_per_elemen_tanpa_realokasi() {
+    let sumber = MatraArray::dari_vektor_2d((0..77).map(f64::from).collect(), 11, 7);
+    let mut batch = MatraArray::dari_vektor_2d(Vec::with_capacity(28), 0, 7);
+    let alamat = (
+        batch.data.as_ptr(),
+        batch.bentuk.as_ptr(),
+        batch.data.capacity(),
+    );
+    let mut indeks: Vec<_> = (0..11).collect();
+    let mut rng = BatchRng::new(42);
+    for _ in 0..100 {
+        rng.shuffle(&mut indeks);
+        for baris in indeks.chunks(4) {
+            isi_batch(&mut batch, &sumber, baris);
+            assert_eq!(batch.bentuk, [baris.len(), 7]);
+            assert_eq!(batch.data.len(), baris.len() * 7);
+            for (j, &nilai) in batch.data.iter().enumerate() {
+                assert_eq!(
+                    nilai.to_bits(),
+                    sumber.data[baris[j / 7] * 7 + j % 7].to_bits()
+                );
+            }
+            assert_eq!(
+                alamat,
+                (
+                    batch.data.as_ptr(),
+                    batch.bentuk.as_ptr(),
+                    batch.data.capacity()
+                )
+            );
+        }
+    }
+}
+
 /// Generator acak sederhana untuk shuffling indeks mini-batch
 struct BatchRng {
     state: u64,
@@ -279,6 +328,20 @@ impl MatraPelatih {
             ukuran_batch
         };
 
+        if n_sampel == 0
+            || n_fitur == 0
+            || y_kolom == 0
+            || n_sampel.checked_mul(n_fitur) != Some(x_latih.data.len())
+            || n_sampel.checked_mul(y_kolom) != Some(y_latih.data.len())
+            || !matches!(y_latih.bentuk.as_slice(), [n] | [n, _] if *n == n_sampel)
+        {
+            return Err("Dimensi data latih X dan Y tidak cocok atau kosong".to_string());
+        }
+
+        let mut batch_x =
+            MatraArray::dari_vektor_2d(Vec::with_capacity(batch_size * n_fitur), 0, n_fitur);
+        let mut batch_y =
+            MatraArray::dari_vektor_2d(Vec::with_capacity(batch_size * y_kolom), 0, y_kolom);
         let mut rng = BatchRng::new(42);
         let mut indeks: Vec<usize> = (0..n_sampel).collect();
 
@@ -306,31 +369,9 @@ impl MatraPelatih {
             self.model.borrow_mut().mode_latih();
 
             // 2. Loop mini-batch
-            let mut start_idx = 0;
-            while start_idx < n_sampel {
-                let end_idx = (start_idx + batch_size).min(n_sampel);
-                let current_batch_size = end_idx - start_idx;
-
-                // Ambil slice batch
-                let mut batch_x_data = Vec::with_capacity(current_batch_size * n_fitur);
-                let mut batch_y_data = Vec::with_capacity(current_batch_size * y_kolom);
-
-                #[expect(
-                    clippy::needless_range_loop,
-                    reason = "Indeks menyelaraskan operasi numerik pada larik dan matriks."
-                )]
-                for i in start_idx..end_idx {
-                    let sample_idx = indeks[i];
-                    for f in 0..n_fitur {
-                        batch_x_data.push(x_latih.data[sample_idx * n_fitur + f]);
-                    }
-                    for y_f in 0..y_kolom {
-                        batch_y_data.push(y_latih.data[sample_idx * y_kolom + y_f]);
-                    }
-                }
-
-                let batch_x = MatraArray::dari_vektor_2d(batch_x_data, current_batch_size, n_fitur);
-                let batch_y = MatraArray::dari_vektor_2d(batch_y_data, current_batch_size, y_kolom);
+            for baris in indeks.chunks(batch_size) {
+                isi_batch(&mut batch_x, x_latih, baris);
+                isi_batch(&mut batch_y, y_latih, baris);
 
                 // Forward pass & loss
                 self.pengoptimal.borrow_mut().nol_gradien()?;
@@ -343,8 +384,6 @@ impl MatraPelatih {
                 let grad_loss = self.kerugian.gradien(&pred, &batch_y)?;
                 self.model.borrow_mut().mundur(&grad_loss)?;
                 self.pengoptimal.borrow_mut().langkah()?;
-
-                start_idx = end_idx;
             }
 
             let avg_train_loss = if total_batches > 0 {

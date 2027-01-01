@@ -39,3 +39,27 @@ skrip pengguna, mengganti folder aktif dengan kandidat dan memulihkan versi
 lama. Hash semua berkas lama serta sumber pengguna harus sama persis.
 Kesamaan teks versi tidak berarti kedua biner identik. Ini tidak menjalankan
 Setup.exe dan tidak menguji integrasi PATH, VSIX atau migrasi database.
+
+## Verifikasi durasi kontinu
+
+Jalankan python -B tools/qa/soak_report.py kandidat.jsonl pada log aktif
+atau selesai. Kode keluar 0 hanya untuk profil penuh yang lulus. Status
+incomplete berarti belum ada end; cek proses penulis untuk membedakan proses
+aktif dari proses yang terhenti. Status failed berarti ada exit; review
+berarti ada masalah atau profil pendek. Untuk log lama gunakan pemeriksaan
+ini walau problems kosong. Jalankan python -B tools/qa/test_soak_report.py
+untuk menguji pemeriksa.
+
+Jeda lebih dari tiga interval (15 detik pada profil penuh) membuat hasil
+tidak memenuhi syarat. observed_s menjumlahkan selang yang terpantau dengan
+kemajuan respons; longest_s adalah rentang terpanjang tanpa putus. Jangan
+menyambung dua sesi untuk memenuhi delapan jam. Tren memakai waktu berlalu,
+termasuk jeda, sehingga tidak andal bila ada gap. Median 60 sampel pertama
+dan terakhir hanya indikator, bukan bukti bebas kebocoran. Periksa juga
+handle dan private bytes saat cooldown. Uji ulang dengan daya stabil tanpa
+mode tidur, simpan hash biner dan gunakan nama log baru.
+
+Pada Windows dan Linux, listener mencoba kembali kegagalan sementara akibat
+keterbatasan deskriptor atau buffer socket hingga delapan kali (total jeda
+395 ms). Kegagalan permanen tetap dikembalikan. Ini bukan perbaikan untuk
+komputer tidur dan tidak memperpanjang deadline permintaan.
