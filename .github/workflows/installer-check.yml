@@ -28,7 +28,9 @@ jobs:
         run: |
           cargo build --locked --release --bin evernight --features sqlite,server-poll,https
           if ($LASTEXITCODE) { throw "CLI build failed" }
-          ./installer/build-installer.ps1 -LewatiCompiler
+          ./installer/build-installer.ps1 -LewatiCompiler -HanyaDist
+          git diff --exit-code -- paket/evernight-0.5.2-windows-x64/setup/Setup.exe
+          if ($LASTEXITCODE) { throw "Build modified the upgrade baseline" }
       - name: Verify clean install and uninstall
         env:
           EVE_RUNNER_TYPE: ${{ runner.environment }}

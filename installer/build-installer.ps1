@@ -8,7 +8,8 @@
 
 param(
     [switch]$LewatiCompiler,
-    [string]$Versi
+    [string]$Versi,
+    [switch]$HanyaDist
 )
 
 $ErrorActionPreference = "Stop"
@@ -114,10 +115,12 @@ $namaKeluar = "EvernightLanguage-$Versi-Setup.exe"
 $keluar = Join-Path $dist $namaKeluar
 Copy-Item $exeInstaller $keluar -Force
 
-# Salin juga sebagai Setup.exe di paket
-$setupPaket = Join-Path $akar "paket\evernight-$Versi-windows-x64\setup"
-New-Item -ItemType Directory -Force -Path $setupPaket | Out-Null
-Copy-Item $exeInstaller (Join-Path $setupPaket "Setup.exe") -Force
+# Di CI, biarkan paket rilis sebelumnya utuh untuk uji upgrade.
+if (-not $HanyaDist) {
+    $setupPaket = Join-Path $akar "paket\evernight-$Versi-windows-x64\setup"
+    New-Item -ItemType Directory -Force -Path $setupPaket | Out-Null
+    Copy-Item $exeInstaller (Join-Path $setupPaket "Setup.exe") -Force
+}
 
 $ukuran = [Math]::Round((Get-Item $keluar).Length / 1MB, 2)
 $hash = (Get-FileHash $keluar -Algorithm SHA256).Hash.ToLower()
@@ -125,6 +128,6 @@ $hash = (Get-FileHash $keluar -Algorithm SHA256).Hash.ToLower()
 
 Write-Host "`nSelesai." -ForegroundColor Green
 Write-Host "  Berkas : $keluar"
-Write-Host "  Paket  : $(Join-Path $setupPaket 'Setup.exe')"
+if (-not $HanyaDist) { Write-Host "  Paket  : $(Join-Path $setupPaket 'Setup.exe')" }
 Write-Host "  Ukuran : $ukuran MB"
 Write-Host "  SHA256 : $hash"

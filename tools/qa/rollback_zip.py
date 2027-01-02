@@ -6,6 +6,7 @@ from pathlib import Path, PureWindowsPath
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 
 
@@ -52,6 +53,19 @@ def tree(root):
     return {str(f.relative_to(root)): digest(f) for f in root.rglob("*") if f.is_file()}
 
 
+def move_directory(src, dst):
+    """After a CLI exits, Windows can briefly retain a handle to its folder."""
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            return src.rename(dst)
+        except PermissionError as exc:
+            if (getattr(exc, "winerror", None) not in (5, 32)
+                    or dst.exists() or time.monotonic() >= deadline):
+                raise
+            time.sleep(0.1)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("previous", type=Path)
@@ -67,16 +81,16 @@ def main():
         original = tree(active)
         old = check(active, source)
         new_hash = install(args.candidate, staging)
-        active.rename(backup)
+        move_directory(active, backup)
         try:
-            staging.rename(active)
+            move_directory(staging, active)
             new = check(active, source)
             if new["binary"] == old["binary"]:
                 raise ValueError("Upgrade did not change the CLI binary")
         finally:
             if active.exists():
-                active.rename(root / "retired")
-            backup.rename(active)
+                move_directory(active, root / "retired")
+            move_directory(backup, active)
         if tree(active) != original or check(active, source) != old or digest(source) != marker:
             raise RuntimeError("Rollback did not restore original bytes")
         print(json.dumps({"previous": old, "candidate": new, "archives": [old_hash, new_hash],
