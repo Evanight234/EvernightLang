@@ -8,6 +8,40 @@ import time
 from catatan import fixture
 
 
+def stale(sock, last_started, now):
+    # Server idle budget is 250 ms. Reserve time for client scheduling.
+    return now - last_started >= .100 or bool(select.select([sock], [], [], 0)[0])
+
+
+class ProbeConnection(http.client.HTTPConnection):
+    """Only for the soak probe's single-write, bodyless GET."""
+
+    def get_sample(self, transport, previous):
+        self.retired = False
+        self.fresh = self.sock is None
+        self.previous = previous
+        self.send_age_ms = None
+        self.stage = "connect" if self.fresh else "send"
+        self.request("GET", "/qa", headers={"Connection": transport})
+
+    def send(self, data):
+        # Recheck after header preparation. Never replay a partially sent request.
+        if self.previous is not None and self.sock is not None:
+            now = time.monotonic()
+            self.send_age_ms = round((now - self.previous) * 1000)
+            if stale(self.sock, self.previous, now):
+                # HTTPConnection.close() would also reset the in-flight HTTP state.
+                self.sock.close()
+                self.sock = None
+                self.retired = self.fresh = True
+        self.previous = None
+        if self.sock is None:
+            self.stage = "connect"
+            self.connect()
+        self.stage = "send"
+        super().send(data)
+
+
 def renew_idle(conn, last_started, now):
     """Retire an aging or already closed socket before sending, never retry."""
     sock = conn.sock
@@ -15,7 +49,7 @@ def renew_idle(conn, last_started, now):
         return False
     # Conservative age from request start: the server may already have
     # finished while the client was descheduled before reading the response.
-    if now - last_started >= .200 or select.select([sock], [], [], 0)[0]:
+    if stale(sock, last_started, now):
         conn.close()
         return True
     return False

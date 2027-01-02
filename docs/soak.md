@@ -79,8 +79,26 @@ menghabiskan sumber daya jaringan lokal. Jangan menafsirkan TIME_WAIT
 sebagai RAM yang ditahan oleh VM.
 
 Semua thread penguji dilepas sesudah pengajuan pekerjaan terakhir. Sebelum
-mengirim GET, penguji mengganti koneksi berumur >= 200 ms sejak awal
+mengirim GET, penguji mengganti koneksi berumur >= 100 ms sejak awal
 permintaan sebelumnya atau yang telah menerima tanda penutupan. Penghitung
 retired_before_send adalah bagian dari new, bukan respons atau percobaan
 ulang. Lima contoh galat per fase mencatat tahap, umur, dan durasi. Galat
 setelah pengiriman tetap dihitung tanpa retry.
+
+Pemeriksaan dilakukan saat header GET sudah dirakit, sebelum penulisan pertama. send_age_ms mencatat usia koneksi dari awal permintaan sebelumnya saat pemeriksaan. Tidak ada retry sesudah pengiriman. Bandingkan penghitung koneksi dan latensi dengan kebijakan umur yang sama.
+
+## Windows: sesi tanpa jeda
+
+Dari direktori proyek di PowerShell, sambungkan daya dan biarkan tutup laptop terbuka.
+Gunakan direktori keluaran baru untuk setiap peluncuran. Jangan ganti biner saat tes.
+
+    $exe = (Resolve-Path .\target\release\evernight.exe).Path
+    $hash = (Get-FileHash $exe).Hash.ToLowerInvariant()
+    python -B tools/qa/soak_windows.py $exe $hash ..\soak-run-01
+
+Supervisor meminta ES_SYSTEM_REQUIRED tanpa menahan layar atau mengubah power plan.
+Jika sistem tidur lebih dari satu detik atau baterai tanpa AC turun ke 25%,
+sesi ditandai terputus dan sesi baru dimulai dari awal (maksimal tiga upaya).
+Tidak ada penyambungan durasi atau pengulangan permintaan yang gagal.
+Sleep eksplisit, shutdown, logout, dan penutupan proses tetap bisa menghentikan uji.
+Periksa status.json, waktu pembaruan dan PID; hanya status pass yang lulus.

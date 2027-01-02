@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPException
 import json
 from math import ceil
 from pathlib import Path
@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import psutil
 
 from catatan import fixture
-from session import renew_idle
+from session import ProbeConnection
 
 
 def percentile(hist, q):
@@ -43,33 +43,28 @@ def run(args, record):
     examples = []
 
     def traffic():
-        conn = HTTPConnection("127.0.0.1", port, timeout=4)
+        conn = ProbeConnection("127.0.0.1", port, timeout=4)
         persistent = args.transport == "keep-alive"
         last_started = 0.0
         ready.wait()
         try:
             while not stop.is_set():
                 t = monotonic()
-                retired = persistent and renew_idle(conn, last_started, t)
                 age_ms = round((t - last_started) * 1000) if last_started else None
+                previous = last_started if persistent and last_started else None
                 last_started = t
-                fresh = conn.sock is None
-                stage = "connect"
                 try:
-                    if fresh:
-                        conn.connect()
-                    stage = "send"
-                    conn.request("GET", "/qa", headers={"Connection": args.transport})
-                    stage = "headers"
+                    conn.get_sample(args.transport, previous)
+                    conn.stage = "headers"
                     response = conn.getresponse()
-                    stage = "body"
+                    conn.stage = "body"
                     body = response.read(2048)
                     if response.status == 200 and json.loads(body) == expected:
                         result = "ok"
                     else:
                         result = str(response.status) if response.status != 200 else "invalid"
                 except (HTTPException, OSError, ValueError) as exc:
-                    result = stage + ":" + type(exc).__name__
+                    result = conn.stage + ":" + type(exc).__name__
                     code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
                     if code is not None:
                         result += ":" + str(code)
@@ -77,11 +72,12 @@ def run(args, record):
                     conn.close()
                 ms = ceil((monotonic() - t) * 1000)
                 with lock:
-                    sockets["new" if fresh else "reused"] += 1
-                    if retired:
+                    sockets["new" if conn.fresh else "reused"] += 1
+                    if conn.retired:
                         sockets["retired_before_send"] += 1
                     if result != "ok" and len(examples) < 5:
-                        examples.append(dict(error=result, fresh=fresh, previous_start_ms=age_ms, elapsed_ms=ms))
+                        examples.append(dict(error=result, fresh=conn.fresh, previous_start_ms=age_ms,
+                                             send_age_ms=conn.send_age_ms, elapsed_ms=ms))
                     counts[result] += 1
                     if result == "ok":
                         hist[min(ms, 10000)] += 1
