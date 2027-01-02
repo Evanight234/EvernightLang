@@ -211,9 +211,12 @@ pub fn jalankan(
     // Salin installer ini sendiri sebagai `uninstall.exe` di folder instalasi.
     // Pola standar installer: entri "Apps & Features" tetap berfungsi walau
     // Setup.exe asli sudah dipindahkan atau dihapus oleh pengguna.
-    if let Ok(diri) = std::env::current_exe() {
-        let _ = fs::copy(&diri, rencana.tujuan.join("uninstall.exe"));
+    let diri = std::env::current_exe().map_err(|e| e.to_string())?;
+    let copot = rencana.tujuan.join("uninstall.exe");
+    if copot.symlink_metadata().is_ok() && !berkas_biasa(&copot) {
+        return Err(format!("Uninstaller tidak valid: {}", copot.display()));
     }
+    fs::copy(&diri, &copot).map_err(|e| format!("Gagal menyalin uninstaller: {e}"))?;
 
     // 3. PATH
     maju(&mut n, total, lapor, "Mengatur PATH...");
@@ -815,9 +818,19 @@ fn salin_payload(dir: &Path, payload: &Payload) -> Result<PathBuf, String> {
         }
     }
     for (name, data) in daftar_payload(payload) {
-        let path = dir.join(name);
+        let path = dir.join(&name);
         if path.symlink_metadata().is_ok() && !berkas_biasa(&path) {
             return Err(format!("Berkas tidak valid: {}",path.display()));
+        }
+        // Panduan yang sudah ada dapat memuat catatan pengguna.
+        if name == "docs/PANDUAN.txt" {
+            use std::io::Write;
+            match fs::File::create_new(&path) {
+                Ok(mut file) => file.write_all(data).map_err(|e| e.to_string())?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && berkas_biasa(&path) => {}
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+            continue;
         }
         fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
     }
@@ -986,12 +999,12 @@ fn reg_delete(kunci: &str) -> Result<(), String> {
 
 /// Apakah proses berjalan dengan hak administrator.
 pub fn adalah_admin() -> bool {
-    let mut cmd = Command::new("net");
-    cmd.arg("session");
-    tanpa_jendela(&mut cmd)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn IsUserAnAdmin() -> i32;
+    }
+    // SAFETY: API Windows tanpa argumen; memeriksa token aktif, bukan layanan Server.
+    unsafe { IsUserAnAdmin() != 0 }
 }
 
 /// Jalankan ulang installer dengan elevasi UAC.
@@ -1027,6 +1040,8 @@ mod tests {
         let guide = root.join("docs/PANDUAN.txt");
         fs::write(&note, "cetak(42)").unwrap();
         fs::write(&guide, "catatan pribadi").unwrap();
+        salin_payload(&root, &payload).unwrap();
+        assert_eq!(fs::read_to_string(&guide).unwrap(), "catatan pribadi");
         hapus_payload(&root, &payload).unwrap();
         assert_eq!(fs::read_to_string(&note).unwrap(), "cetak(42)");
         assert_eq!(fs::read_to_string(&guide).unwrap(), "catatan pribadi");

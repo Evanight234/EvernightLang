@@ -61,7 +61,7 @@ impl Wizard {
             }]);
         }
     }
-    fn prepare(&mut self) {
+    fn prepare(&mut self, machine: bool) {
         self.click("Lanjut");
         self.click("Lanjut");
         assert_eq!(self.app.halaman, Halaman::Lisensi);
@@ -73,6 +73,11 @@ impl Wizard {
         assert_eq!(self.app.halaman, Halaman::Lisensi);
         self.click("Lanjut");
         assert_eq!(self.app.halaman, Halaman::Tujuan);
+        if machine {
+            self.click("Semua pengguna (per-machine, perlu izin admin)");
+            assert!(self.app.rencana.per_mesin);
+            assert_eq!(self.app.rencana.tujuan, Rencana::tujuan_default(true));
+        }
         let good = self.app.rencana.tujuan.clone();
         self.app.rencana.tujuan = "relative".into();
         self.click("Lanjut");
@@ -96,7 +101,7 @@ impl Wizard {
 #[test]
 fn wizard_navigation() {
     let mut w = Wizard::new(Mode::Pasang);
-    w.prepare();
+    w.prepare(false);
     let (tx, rx) = channel();
     drop(tx);
     w.app.pekerja = Some(rx);
@@ -111,14 +116,40 @@ fn wizard_hosted() {
         std::env::var("EVE_RUNNER_TYPE").as_deref(),
         Ok("github-hosted")
     );
+    run_install(false);
+    assert!(pasang::adalah_admin(), "Runner harus sudah elevated");
+    run_install(true);
+}
+
+fn run_install(machine: bool) {
     let mut w = Wizard::new(Mode::Pasang);
     w.size = egui::vec2(tema::LEBAR_WINDOW, tema::TINGGI_WINDOW);
-    assert!(!w.app.rencana.tujuan.exists());
-    w.prepare();
+    let root = Rencana::tujuan_default(machine);
+    assert!(!root.exists());
+    w.prepare(machine);
+    assert_eq!(w.app.rencana.tujuan, root);
+    let hive = if machine { "HKLM" } else { "HKCU" };
+    let registered = || {
+        std::process::Command::new("reg.exe")
+            .args([
+                "query",
+                &format!(
+                    r"{hive}\Software\Microsoft\Windows\CurrentVersion\Uninstall\EvernightLanguage"
+                ),
+                "/v",
+                "InstallLocation",
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(!registered());
     let exe = w.app.rencana.exe();
     w.click("Pasang");
     w.wait();
     w.find("Pemasangan Selesai");
+    assert!(registered());
     let project = w.app.rencana.tujuan.join("hello.eve");
     std::fs::write(&project, "cetak(6*7)").unwrap();
     let output = std::process::Command::new(&exe)
@@ -132,6 +163,8 @@ fn wizard_hosted() {
     u.click("Copot");
     u.wait();
     u.find("Pencopotan Selesai");
+    assert!(!registered());
+    assert!(!root.join("uninstall.exe").exists());
     assert!(!exe.exists());
     assert_eq!(std::fs::read_to_string(project).unwrap(), "cetak(6*7)");
 }
@@ -160,4 +193,11 @@ fn tinjau_mesin_tidak_meneruskan_perintah() {
     ] {
         assert!(Rencana::tinjau_mesin(bad).is_none());
     }
+}
+
+#[test]
+fn wizard_machine_navigation() {
+    let mut w = Wizard::new(Mode::Pasang);
+    w.size = egui::vec2(tema::LEBAR_WINDOW, tema::TINGGI_WINDOW);
+    w.prepare(true);
 }
